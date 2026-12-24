@@ -218,6 +218,10 @@ export class Runner {
   private wasGrounded = true
   private lineAngle = 0
 
+  get landingShock() {
+    return this.ragdoll?.landingShock ?? 0
+  }
+
   constructor(
     private readonly world: RAPIER.World,
     index: number,

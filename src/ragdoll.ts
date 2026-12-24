@@ -10,6 +10,7 @@ export interface FallPose {
 type Link = {
   bone: number
   parent?: Link
+  mass: number
   body: RAPIER.RigidBody
   shape: RAPIER.Collider
   rotation: Quaternion
@@ -62,6 +63,10 @@ export class Ragdoll {
   readonly pose: FallPose = { local: Array.from({ length: 17 }, () => new Quaternion()), recovery: 0 }
   readonly rotation = new Quaternion()
   readonly pelvis: RAPIER.RigidBody
+  landingShock = 0
+  private readonly velocity: V
+  private readonly mean = new V()
+  private readonly partVelocity = new V()
   private readonly parts: Link[] = []
 
   constructor(
@@ -78,7 +83,8 @@ export class Ragdoll {
     // Keep the aggregate linear momentum of the runner while inheriting the
     // arm and leg swing from the last stride. Joint endpoints start with
     // matching velocities even when the athlete catches a foot mid-step.
-    const mean = new V()
+    this.velocity = velocity.clone()
+    const mean = this.mean
     const part = (
       bone: number,
       parent: Link | undefined,
@@ -137,7 +143,7 @@ export class Ragdoll {
           .setAdditionalSolverIterations(parent ? 0 : 6),
       )
       const shape = world.createCollider(capsule, body)
-      const link = { bone, parent, body, shape, rotation: q }
+      const link = { bone, parent, mass, body, shape, rotation: q }
       if (parent && limits) connect(world, parent, link, pivot, limits)
       this.parts.push(link)
       return link
@@ -281,17 +287,25 @@ export class Ragdoll {
         break
       }
     }
-    for (const { bone, parent, body, shape, rotation } of this.parts) {
+    this.mean.set(0, 0, 0)
+    for (const { bone, parent, mass, body, shape, rotation } of this.parts) {
+      this.mean.addScaledVector(body.linvel(this.partVelocity), mass)
       rotation.copy(body.rotation())
       if (parent) this.pose.local[bone].copy(parent.rotation).invert().multiply(rotation).normalize()
       else this.rotation.copy(rotation).multiply(facing).normalize()
       if (!this.pose.contact) this.world.contactPair(shape, turf, touch)
     }
+    // Each mass is a fraction of the runner's total. Measure the change in
+    // centre-of-mass velocity on contact, excluding gravity and limb swing.
+    this.velocity.addScaledVector(this.world.gravity, this.world.timestep)
+    this.landingShock = this.pose.contact ? this.velocity.distanceTo(this.mean) : 0
+    this.velocity.copy(this.mean)
     return !!this.pose.contact
   }
 
   // Move the whole chain together if the crowd redirects a runner at a net.
   deflect(dx: number, dvx: number) {
+    this.velocity.x += dvx
     for (const { body } of this.parts) {
       const p = body.translation()
       p.x += dx

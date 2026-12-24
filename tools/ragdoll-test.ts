@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import RAPIER from '@dimforge/rapier3d-compat'
 import { Quaternion, Vector3 } from 'three'
+import { FallSounds } from '../src/audio'
 import { Ragdoll } from '../src/ragdoll'
 import { stridePose } from '../src/stride'
 import { Race } from '../src/simulation'
@@ -49,14 +50,16 @@ export function testRagdoll() {
       assert.equal(hinges, 4, 'two knees and two elbows')
       assert(Math.abs(mass - 75) < 0.001)
       assert(momentum.divideScalar(mass).distanceTo(velocity) < 0.001)
-      let contacts = 0
+      let contacts = 0,
+        peak = 0
       const poses: Quaternion[][] = []
       for (let i = 0; i < 120; i++) {
         world.step()
         if (rag.update(turf)) {
           contacts++
+          peak = Math.max(peak, rag.landingShock)
           assert(Math.abs(rag.pose.contact!.y - floor) < 0.01, 'impact point on turf')
-        }
+        } else assert.equal(rag.landingShock, 0, 'airborne limbs cannot trigger an impact')
         const pose = rag.pose.local.map((q) => q.clone())
         for (const q of pose) assert(Math.abs(q.lengthSq() - 1) < 0.0001)
         for (const i of [6, 12]) {
@@ -71,7 +74,7 @@ export function testRagdoll() {
       assert.equal(world.impulseJoints.len(), 0)
       assert.equal(world.bodies.len(), 0)
       assert.equal(world.colliders.len(), 1, 'only terrain should remain')
-      return { contacts, poses }
+      return { contacts, poses, peak }
     } finally {
       world.free()
     }
@@ -79,9 +82,42 @@ export function testRagdoll() {
   const grounded = drop(0),
     free = drop(-20)
   assert(grounded.contacts > 20 && free.contacts === 0)
+  assert(grounded.peak > 0 && free.peak === 0)
   for (let bone = 5; bone <= 16; bone++) {
     const response = grounded.poses.map((pose, i) => pose[bone].angleTo(free.poses[i][bone]))
     assert(Math.max(...response) > 0.12, 'limb did not react to ground contact, bone ' + bone)
   }
   console.log('Ragdoll mass, momentum, joints, limb contacts and cleanup passed')
+}
+
+export function testFallSounds() {
+  const audio = new FallSounds()
+  const athlete = (index: number, x: number, landingShock: number) => ({
+    index,
+    falls: 1,
+    pos: { x, y: 0, z: 0 },
+    finishTime: null,
+    landingShock,
+  })
+  const player = athlete(0, 0, 2)
+  const rival = athlete(1, -2, 4.5)
+  audio.sample(1, [player, athlete(2, 20, 6), { ...athlete(3, 1, 5), finishTime: 0.9 }])
+  assert.equal(audio.take(1), undefined, 'ignore soft, distant and post-finish impacts')
+  audio.sample(2, [player, rival])
+  rival.landingShock = 0
+  audio.sample(2.01, [player, rival])
+  const left = audio.take(2.02)
+  assert(left && left.name === 'crunch' && left.pan < 0, 'keep a brief impact between frames')
+  audio.sample(2.1, [player, athlete(4, 1, 5)])
+  assert.equal(audio.take(2.1), undefined, 'space out pack impacts')
+  player.landingShock = 3.5
+  audio.sample(2.2, [player])
+  const own = audio.take(2.2)
+  assert(own && own.name === 'snap' && own.pan === 0 && own.volume > left.volume)
+  rival.landingShock = 6
+  audio.sample(3, [player, rival])
+  assert.equal(audio.take(3), undefined, 'a second bounce must not repeat a crack')
+  player.falls++
+  audio.sample(4, [player, athlete(5, 1, 5)])
+  assert.deepEqual(audio.take(4), own, 'prioritize the player on simultaneous hits')
 }

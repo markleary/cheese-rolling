@@ -1,3 +1,5 @@
+import type { Runner } from './simulation'
+
 // Only local, pre-rendered ElevenLabs clips are played. The offline generator
 // and its key never ship to the browser.
 export const introSeconds = 5.8
@@ -11,6 +13,8 @@ const clips = [
   'shoe',
   'tread',
   'hit',
+  'snap',
+  'crunch',
   'jump',
   'roar',
   'welcome',
@@ -35,7 +39,47 @@ type Frame = {
   cheeseSpeed?: number
 }
 
+type Athlete = Pick<Runner, 'index' | 'pos' | 'falls' | 'landingShock' | 'finishTime'>
+type FallCue = { name: 'snap' | 'crunch'; volume: number; pan: number }
+
+// A landing may only last one physics tick. Keep the loudest new impact
+// until the next rendered frame, with the player's own falls always first.
+export class FallSounds {
+  private readonly heard: number[] = []
+  private nextRival = 0
+  private pending?: FallCue
+
+  sample(time: number, runners: readonly Athlete[]) {
+    const listener = runners[0].pos
+    for (const { index, falls, landingShock, finishTime, pos } of runners) {
+      // About the hardest sixth of tumbles in seeded heats, in m/s per tick.
+      if (landingShock < 3 || finishTime !== null || this.heard[index] === falls) continue
+      this.heard[index] = falls
+      if (index && time < this.nextRival) continue
+      const dx = pos.x - listener.x
+      const distance = Math.hypot(dx, pos.y - listener.y, pos.z - listener.z)
+      const strength = Math.min(1, (landingShock - 3) / 2)
+      const volume = (0.86 + 0.14 * strength) * (index ? 0.8 * (1 - distance / 9) : 1)
+      // A distant impact buried under the crowd shouldn't silence a close one.
+      if (volume < 0.15 || (this.pending && this.pending.volume >= volume)) continue
+      this.pending = {
+        name: landingShock >= 4 ? 'crunch' : 'snap',
+        volume,
+        pan: (dx / Math.max(2, distance)) * 0.85,
+      }
+    }
+  }
+
+  take(time: number) {
+    const cue = this.pending
+    this.pending = undefined
+    if (cue) this.nextRival = time + 0.65
+    return cue
+  }
+}
+
 export class RaceAudio {
+  fallSounds = new FallSounds()
   private chantReady?: Promise<void>
   private context?: AudioContext
   private master?: GainNode
@@ -126,6 +170,7 @@ export class RaceAudio {
     this.introPending = false
     this.racing = false
     this.last = undefined
+    this.fallSounds = new FallSounds()
     this.called.clear()
     this.callAfter = this.nextStep = this.nextImpact = 0
     this.latestFall = -Infinity
@@ -182,6 +227,7 @@ export class RaceAudio {
   // Use simulation time for triggers, so pause, restarts and low frame rates
   // cannot leave a scheduled countdown playing over the next heat.
   update(frame: Frame) {
+    const landing = this.fallSounds.take(frame.time)
     if (!this.racing || this.paused || this.context?.state !== 'running') return
     const {
       time,
@@ -213,6 +259,9 @@ export class RaceAudio {
     if (time >= -1) this.ambient('roll', rollVolume, 0.75 + Math.min(cheeseSpeed / 22, 0.8))
     if (time < 0) return
 
+    if (landing && !this.muted) {
+      this.play(landing.name, landing.volume, 0.78 + Math.random() * 0.18, false, landing.pan)
+    }
     if (mode === 'jump' && previous?.mode !== 'jump') this.play('jump', 0.33)
     const fall = falls > (previous?.falls ?? 0)
     if (fall) this.latestFall = time

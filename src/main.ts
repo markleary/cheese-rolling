@@ -535,6 +535,7 @@ function loop(now: number) {
         race.step(recording[playback++])
       } else {
         race.step(input)
+        audio.fallSounds.sample(race.time, race.runners)
         if (match && race.time >= 0) match.recording.capture(race.runners[0])
         if (recording.length < 120 * 120) {
           recording.push(input)

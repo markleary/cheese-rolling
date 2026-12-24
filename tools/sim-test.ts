@@ -1,6 +1,6 @@
 // Run with node --import tsx tools/sim-test.ts [extra heats].
 import assert from 'node:assert/strict'
-import { testRagdoll } from './ragdoll-test'
+import { testFallSounds, testRagdoll } from './ragdoll-test'
 import { FINISH, ground, width } from '../src/hill'
 import { ReplayCameras } from '../src/replay'
 import { Race, type Input } from '../src/simulation'
@@ -149,6 +149,7 @@ async function heat(seed: number, strategy: Strategy) {
 
 await controls()
 testRagdoll()
+testFallSounds()
 // This sprint used to insert three frames from the opposite rail just
 // before a fall and then place the camera inside an opponent.
 await heat(19, 'sprint')

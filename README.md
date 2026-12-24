@@ -27,9 +27,12 @@ The fastest time in this match wins. Ties to the hundredth share a place and the
 | Brake or recover | S or ↓ | Release to slow | LT / L2 |
 | Switch chase and wide cameras | C | Settings | Y / Triangle |
 | Pause | Esc or P | Pause icon | Menu |
+| Mute or unmute | M | Speaker icon | Settings |
 | Select / back | Enter / Esc | Click | A / B |
 
 Use short bursts of speed. Keep an eye on the balance bar, especially when turning or landing on the steep middle section. Mud cuts traction. Ease off before the bar runs out. If you fall, braking helps you stand sooner.
+
+Listen for a snap or a heavier crunch when you or a nearby rival hit the turf particularly hard. You’ll hear each tumble crack at most once. Rival impacts come from the side of the hill where they land and fade with distance. These sounds have no effect on recovery time or scoring.
 
 A replay rebuilds your last heat from its random seed and recorded inputs at a slower speed, with a wheel camera, sideline cameras, a close tracking shot during tumbles and a finish view. Replays are silent and available for heats under two minutes. Use Settings to lower the graphics cost or disable camera shake. A browser may require a click or keypress before it allows sound.
 
@@ -77,4 +80,4 @@ The browser tests save images in `.artifacts/playtest/` and `.artifacts/multipla
 - [MakeHuman rig, clothing, textures and rebuild instructions](public/racers/CREDITS.md) under CC0.
 - Poly Haven’s [Leafy Grass](https://polyhaven.com/a/leafy_grass), [Brown Mud 02](https://polyhaven.com/a/brown_mud_02) and [Spaichingen Hill](https://polyhaven.com/a/spaichingen_hill) under CC0. The latter supplies lighting and the surrounding sky. Original generated assets supply the cover, spectator strip, beech and distant valley.
 - Three.js, Rapier, Anton, Barlow and Barlow Condensed licences are in [public/licenses](public/licenses).
-- ElevenLabs generated 11 spoken clips with Eldrin (Crisp British Baritone) and nine effects, including the three-shout “Cheese!” chant before the starter’s first call. Only the pre-rendered MP3s are needed for play. The optional `npm run audio:generate` script uses FFmpeg, FFprobe and a local `ELEVENLABS_API_KEY` in `.env`. It skips existing files and can spend credits for missing clips. The site and deployment workflow require no API credentials.
+- ElevenLabs generated 11 spoken clips with Eldrin (Crisp British Baritone) and 11 effects, including the three-shout “Cheese!” chant and two hard-landing sounds. Only the pre-rendered MP3s are needed for play. The optional `npm run audio:generate` script uses FFmpeg, FFprobe and a local `ELEVENLABS_API_KEY` in `.env`. It skips existing files and can spend credits for missing clips. The site and deployment workflow require no API credentials.

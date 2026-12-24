@@ -55,6 +55,16 @@ const effects = {
     false,
     'Single heavy body fall into soft grassy earth, deep dull whump followed by a short rolling scuffle of cloth and grass. Close foley, no voice.',
   ],
+  crunch: [
+    0.75,
+    false,
+    'One immediate, visceral bone crunch on a hard landing. A tight cluster of short, dry brittle cracks with a dense low crunch underneath. Close-miked stunt foley, isolated, no room echo, no voices or music.',
+  ],
+  snap: [
+    0.6,
+    false,
+    'A single sharp bone snapping under sudden pressure, followed immediately by a short splintering crunch. Realistic dry celery and chicken bone foley, close and punchy, isolated, no voices, no music.',
+  ],
   jump: [
     0.65,
     false,
