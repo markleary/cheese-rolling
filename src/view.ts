@@ -75,7 +75,8 @@ function looseEarth(scene: T.Scene) {
   pool.frustumCulled = false
   for (let i = 0; i < count; i++) pool.setColorAt(i, new T.Color(rand() < 0.62 ? 0x5c452d : 0x849533))
   scene.add(pool)
-  return (race: Race, dt: number, reset: boolean) => {
+  function update(race: Race, dt: number, reset: boolean) {
+    pool.visible = true
     for (const r of race.runners) {
       if (r.mode !== 'fall' && r.mode !== 'run') continue
       if (r.airTime > 0.06 || r.speed < 2 || rand() > dt * (r.mode === 'fall' ? 30 : 4)) continue
@@ -101,6 +102,57 @@ function looseEarth(scene: T.Scene) {
     }
     pool.count = active
     pool.instanceMatrix.needsUpdate = true
+  }
+  return { update, pool }
+}
+
+// Shoot the moving spectators out of focus behind the winner. Rendering the
+// hill at a lower resolution also softens the distant fence and foliage.
+function prizeCamera(renderer: T.WebGLRenderer, scene: T.Scene, camera: T.PerspectiveCamera) {
+  const background = new T.WebGLRenderTarget(1, 1, { colorSpace: T.SRGBColorSpace })
+  const screen = new T.Mesh(
+    new T.PlaneGeometry(2, 2),
+    new T.ShaderMaterial({
+      uniforms: { image: { value: background.texture } },
+      vertexShader: `
+      varying vec2 tex;
+      void main() {
+        tex = uv;
+        gl_Position = vec4(position.xy, 1., 1.);
+      }`,
+      fragmentShader: `
+      varying vec2 tex;
+      uniform sampler2D image;
+      void main() {
+        vec2 stepUV = 1.35 / vec2(textureSize(image, 0));
+        vec3 col = texture2D(image, tex).rgb * .2;
+        for (int i = 0; i < 8; ++i) {
+          float a = float(i) * .785398;
+          col += texture2D(image, tex + stepUV * vec2(cos(a),sin(a))).rgb * .1;
+        }
+        vec2 p = tex - .5;
+        gl_FragColor = vec4(col * (.95 - .95 * dot(p,p)), 1.);
+        #include <colorspace_fragment>
+      }`,
+      depthWrite: false,
+    }),
+  )
+  screen.frustumCulled = false
+  screen.layers.set(1)
+  scene.add(screen)
+  scene.traverse((o) => {
+    if (o instanceof T.Light || o instanceof T.SkinnedMesh) o.layers.enable(1)
+  })
+  return (runner: T.Group, wheel: T.Group) => {
+    background.setSize(Math.round(360 * camera.aspect), 360)
+    runner.visible = wheel.visible = false
+    renderer.setRenderTarget(background)
+    renderer.render(scene, camera)
+    renderer.setRenderTarget(null)
+    runner.visible = wheel.visible = true
+    camera.layers.set(1)
+    renderer.render(scene, camera)
+    camera.layers.set(0)
   }
 }
 export async function createView(canvas: HTMLCanvasElement) {
@@ -174,22 +226,26 @@ export async function createView(canvas: HTMLCanvasElement) {
     return s
   })
   function athlete(i: number, ghost = false) {
-    const { root, pose, material } = racer(i, ghost)
+    const { root, pose, material, joy, celebrate, bib } = racer(i, ghost)
     root.position.y = -0.9
     const group = new T.Group()
     group.add(root)
     scene.add(group)
     function update(r: RunnerPose, time: number, y: number, grade: number) {
+      group.visible = true
+      joy.value = 0
       group.position.copy(r.pos)
       group.quaternion.copy(r.rot)
       if (!r.airTime && r.mode !== 'fall' && r.mode !== 'jump') group.position.y = y + 0.902
       pose(r.mode, time + 4, r.speed, r.turn, grade, r.fallPose, r.stridePhase)
     }
-    return { group, material, update }
+    return { group, material, update, celebrate, bib }
   }
   const people = Array.from({ length: 16 }, (_, i) => athlete(i))
   const ghost = athlete(0, true)
   scene.add(cheese)
+  cheese.traverse((o) => o.layers.enable(1))
+  const portrait = prizeCamera(renderer, scene, camera)
   let low = false,
     shake = true,
     lastMode: string | ReplayShot = '',
@@ -248,6 +304,7 @@ export async function createView(canvas: HTMLCanvasElement) {
         grade = ground(x, -p.z - 0.5) - ground(x, -p.z + 0.5)
       if (i < 16) people[i].update(r, t, y, grade)
       const shadow = shadows[i]
+      shadow.visible = true
       shadow.position.set(x, y + 0.047, p.z)
       shadow.quaternion.setFromUnitVectors(
         up,
@@ -338,7 +395,7 @@ export async function createView(canvas: HTMLCanvasElement) {
     sun.position.copy(focus).add(new V(22, 33, -13))
     wave(t)
     breeze(camera, t, low)
-    bits(race, dt, cut)
+    bits.update(race, dt, cut)
     renderer.render(scene, camera)
     const wheel = project(che.pos, 0.43)
     const pin =
@@ -347,5 +404,40 @@ export async function createView(canvas: HTMLCanvasElement) {
         : undefined
     return { ...wheel, ghost: pin?.on ? pin : undefined }
   }
-  return { frame, configure, stats: () => renderer.info.render }
+  function celebrate(index: number, seconds: number, finish: number) {
+    const winner = people[index]
+    const x = -4.35,
+      d = FINISH + 4,
+      y = ground(x, d)
+    const facing = 1.94
+    if (seconds === 0) {
+      for (const p of people) p.group.visible = p === winner
+      for (const shadow of shadows) shadow.visible = false
+      ghost.group.visible = false
+      bits.pool.visible = false
+    }
+    winner.group.position.set(x, y + 0.9, -d)
+    winner.group.rotation.set(0, facing - Math.PI, 0)
+    winner.celebrate(cheese, seconds)
+
+    const track = shake ? smooth(0, 3, seconds) : 0.5
+    const angle = facing + 0.29 - 0.46 * track
+    const distance = 3.34 - 0.64 * track
+    camera.position.set(x + Math.sin(angle) * distance, y + 1.19, -d + Math.cos(angle) * distance)
+    camera.fov = 32
+    camera.updateProjectionMatrix()
+    camera.lookAt(x, y + 1.28 + 0.19 * smooth(0.23, 1.38, seconds), -d)
+    sun.target.position.copy(winner.group.position)
+    sun.position.copy(sun.target.position).add(new V(22, 33, -13))
+    wave(finish + seconds, seconds)
+    breeze(camera, finish + seconds, low)
+    portrait(winner.group, cheese)
+  }
+  return {
+    frame,
+    configure,
+    celebrate,
+    bib: (index: number) => people[index].bib,
+    stats: () => renderer.info.render,
+  }
 }

@@ -438,11 +438,14 @@ body:not([data-screen='home']) #fullscreen {
   border: 6px solid transparent;
   border-top: 7px solid var(--gold);
 }
-#cinema {
+#cinema,
+#celebration {
   position: fixed;
   bottom: 5%;
   left: 4%;
   right: 4%;
+  display: flex;
+  align-items: center;
   justify-content: space-between;
 }
 #cinema strong {
@@ -451,10 +454,49 @@ body:not([data-screen='home']) #fullscreen {
   padding: 0.33em 0.66em;
   text-shadow: none;
 }
-#cinema button {
+#cinema button,
+#skipCelebration {
   background: #121b17bb;
   padding: 0.4em 0.65em;
   border-radius: 4px;
+}
+.champion {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  padding-right: 0.9em;
+  color: var(--white);
+  background: #101a14eb;
+  border-radius: 4px;
+  overflow: hidden;
+  font: 700 clamp(14px, 1.3vw, 24px) var(--type);
+}
+.champion svg {
+  width: 3.5em;
+  height: 4em;
+  background: var(--gold);
+  padding: 0.8em;
+  color: var(--ink);
+}
+.champion span {
+  display: block;
+  color: var(--gold);
+  font-size: 0.8em;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.champion strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 30vw;
+  white-space: nowrap;
+  font: 1.35em var(--display);
+}
+.champion b {
+  font-size: 1.25em;
+  border-left: 1px solid #fff4;
+  padding-left: 0.65em;
 }
 kbd {
   font: inherit;

@@ -245,7 +245,8 @@ export class RaceAudio {
     if (finishTime !== null) {
       for (const [name, sound] of this.loops) this.fadeOut(sound, name === 'crowd' ? 4.7 : 0.25)
       this.loops.clear()
-      this.play('roar', 0.53)
+      // The roar builds over its first second as the winner lifts the wheel.
+      this.play('roar', 0.75)
       this.speak(place === 1 ? 'win' : 'finish')
       this.racing = false
       return

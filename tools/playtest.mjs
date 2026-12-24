@@ -65,6 +65,17 @@ try {
   const wait = async (seconds) => {
     for (let i = 0; i < Math.round(seconds * 8); i++) await tick(125)
   }
+  const crossLine = async () => {
+    for (let frame = 0; frame < 25 * 8; frame++) {
+      await tick(125)
+      if ((await page.getAttribute('body', 'data-screen')) !== 'race') break
+    }
+    assert.equal(await page.getAttribute('body', 'data-screen'), 'celebration')
+    assert.equal(await page.locator('#hud').isVisible(), false)
+    assert.match(await page.locator('#champion').textContent(), /^#\d+/)
+    await wait(1.5)
+    assert.ok(await page.locator('#skipCelebration').isVisible())
+  }
   const click = (id) => page.evaluate((id) => document.getElementById(id).click(), id)
   await page.goto(address, { waitUntil: 'domcontentloaded', timeout: 40000 })
   await page.waitForSelector('[data-ready=yes]', { state: 'attached', timeout: 45000 })
@@ -116,7 +127,9 @@ try {
   await page.keyboard.down('Shift')
   await wait(2.5)
   await shot('bottom')
-  await wait(12)
+  await crossLine()
+  await shot('winner')
+  await page.keyboard.press('Escape')
   await shot('finish')
   assert.equal(await page.getAttribute('body', 'data-screen'), 'results')
   await click('watch')
@@ -145,10 +158,11 @@ try {
   await tick(0)
   await page.keyboard.down('w')
   await page.keyboard.down('Shift')
-  await wait(20)
+  await crossLine()
+  await wait(1.625)
   await page.keyboard.up('Shift')
   await page.keyboard.up('w')
-  await page.waitForSelector('[data-screen=results]', { state: 'attached' })
+  assert.equal(await page.getAttribute('body', 'data-screen'), 'results')
   const finish = await page.locator('#raceTime').textContent()
   await click('watch')
   await page.waitForSelector('[data-screen=replay]', { state: 'attached' })

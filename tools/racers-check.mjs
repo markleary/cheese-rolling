@@ -92,6 +92,22 @@ try {
           worst = Math.max(worst, -support)
         }
       }
+    // The same rigid wheel should stay in both hands for every build.
+    const wheel = new T.Group()
+    for (const racer of racers) {
+      const bones = racer.root.getObjectByName('Athlete').skeleton.bones
+      const grip = []
+      for (let frame = 0; frame <= 90; frame++) {
+        racer.celebrate(wheel, frame / 30)
+        for (const i of [10, 16]) {
+          const point = wheel.worldToLocal(bones[i].getWorldPosition(v))
+          if (!frame) grip[i] = point.clone()
+          if (!(point.distanceTo(grip[i]) < 0.002)) throw Error('Wrist lost the wheel at frame ' + frame)
+        }
+        if (frame >= 36 && wheel.position.y < bones[4].getWorldPosition(v).y + 0.24)
+          throw Error('Winner did not lift the wheel clear of the head')
+      }
+    }
     return worst
   })
   const recoveryDepth = await page.evaluate(async () => {

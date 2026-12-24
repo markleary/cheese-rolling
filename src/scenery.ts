@@ -110,7 +110,8 @@ class Gallery extends Sheet {
     this.add(origin, origin, origin, origin, color, flip ? u + span : u, v, flip ? u : u + span, top, shadow)
     for (const up of [0, h]) for (const across of [-w / 2, w / 2]) this.offsets.push(across, up, lean, phase)
   }
-  display(scene: T.Scene, map: T.Texture, clock: { value: number }, isTree: boolean) {
+  display(scene: T.Scene, map: T.Texture, clock: T.Uniform<number>, celebration?: T.Uniform<number>) {
+    const isTree = !celebration
     const mesh = this.build(scene, map, isTree ? 0.41 : 0.34)
     mesh.geometry.setAttribute('card', new T.Float32BufferAttribute(this.offsets, 4))
     mesh.geometry.computeBoundingSphere()
@@ -119,11 +120,25 @@ class Gallery extends Sheet {
       ? 'offset += card.y*.006*sin(clock*1.65+card.w+card.y*.34);'
       : `float cheer=sin(clock*(3.6+.54*cos(card.w))+card.w);
        offset+=card.y*.023*cheer;
-       transformed.y += card.y*(.014*cheer+.016*sin(clock*6.28+card.w));`
+       transformed.y += card.y*(.014*cheer+.016*sin(clock*6.28+card.w));
+       if (celebration >= 0.) {
+         // Stagger reactions to the two lifts and let the cheer travel uphill.
+         float delay = .48*fract(card.w*1.71) + .009*max(0.,position.z+${FINISH.toFixed(1)});
+         float first = celebration - 1.1 - delay;
+         float second = first - .8 - .3*fract(card.w*2.38);
+         float energy = smoothstep(.27,.92,fract(card.w*.93));
+         // Ballistic hops translate the whole spectator without stretching legs.
+         float rise = .18*energy - 4.905*first*first;
+         float encore = .12*energy - 4.905*second*second;
+         transformed.y += max(0.,max(rise,encore));
+         float lean = smoothstep(-.6,0.,first)*(1.-smoothstep(1.,1.65,first));
+         offset += card.y*.025*lean*sin(4.7*first+card.w);
+       }`
     mesh.material.onBeforeCompile = (shader) => {
       shader.uniforms.clock = clock
+      if (celebration) shader.uniforms.celebration = celebration
       shader.vertexShader =
-        'uniform float clock; attribute vec4 card;\n' +
+        'uniform float clock, celebration; attribute vec4 card;\n' +
         shader.vertexShader.replace(
           '#include <begin_vertex>',
           `
@@ -182,7 +197,8 @@ export function scenery(scene: T.Scene, tree: T.Texture, fans: T.Texture) {
     net = new Sheet(),
     flags = new Sheet(),
     shade = new Sheet()
-  const clock = { value: 0 }
+  const clock = new T.Uniform(0)
+  const celebration = new T.Uniform(-1)
   const cubes: { p: P; s: P; c: number; angle: number }[] = []
   const box = (p: P, s: P, c: number, angle = 0) => cubes.push({ p, s, c, angle })
   const white = new T.Color('white')
@@ -347,8 +363,8 @@ export function scenery(scene: T.Scene, tree: T.Texture, fans: T.Texture) {
       fan(x, d, ground(x, d) - 0.115 + row * 0.155, Math.floor(rand() * 18), row)
     }
   tree.anisotropy = 2
-  beech.display(scene, tree, clock, true)
-  crowd.display(scene, separateFans(fans), clock, false)
+  beech.display(scene, tree, clock)
+  crowd.display(scene, separateFans(fans), clock, celebration)
   const shadow = shade.build(
     scene,
     paint(16, 128, (c) => {
@@ -602,7 +618,8 @@ export function scenery(scene: T.Scene, tree: T.Texture, fans: T.Texture) {
   })
   structures.castShadow = structures.receiveShadow = true
   scene.add(structures)
-  return (t: number) => {
+  return (t: number, celebrationSeconds = -1) => {
     clock.value = t
+    celebration.value = celebrationSeconds
   }
 }

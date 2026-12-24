@@ -15,7 +15,7 @@ import { gapText } from './ghost'
 import { ReplayCameras } from './replay'
 import { createView } from './view'
 
-type Screen = 'home' | 'race' | 'results' | 'replay'
+type Screen = 'home' | 'race' | 'celebration' | 'results' | 'replay'
 type Panel = 'setup' | 'profiles' | 'guide' | 'help' | 'options' | 'paused' | 'results'
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const canvas = el<HTMLCanvasElement>('world'),
@@ -46,6 +46,8 @@ let loading = false,
   playback = 0
 let wasBest = false,
   replayable = true
+let celebrationTime = 0,
+  champion = 0
 const keys = new Set<string>()
 let mouse = 0,
   origin = 0,
@@ -82,6 +84,7 @@ function setScreen(value: Screen) {
   el('home').hidden = screen !== 'home'
   el('hud').hidden = btn('pauseGame').hidden = screen !== 'race'
   el('cinema').hidden = screen !== 'replay'
+  el('celebration').hidden = screen !== 'celebration'
   if (screen === 'home') homeRecord()
   btn('mute').hidden = screen === 'replay'
   clear()
@@ -200,13 +203,23 @@ async function start(replay = false) {
   loading = false
   btn('start').disabled = btn('multiplayer').disabled = false
 }
-function results(fromReplay = false) {
+function celebrate() {
+  // Commit the live result at the line. Skipping the shot or watching a
+  // replay must never advance a multiplayer match a second time.
+  const finish = race.runners[0].finishTime!
+  wasBest = saveTime(runner, finish)
+  match?.finish(finish)
+  const winner = race.runners.find((r) => r.place === 1)!
+  champion = winner.index
+  celebrationTime = 0
+  el('champion').textContent = '#' + view.bib(champion) + (champion ? '' : ' · ' + (runner || 'You'))
+  el('winningTime').textContent = timeText(winner.finishTime!) + ' s'
+  setScreen('celebration')
+  view.celebrate(champion, celebrationTime, t)
+}
+function results() {
   const p = race.runners[0],
     finish = p.finishTime!
-  if (!fromReplay) {
-    wasBest = saveTime(runner, finish)
-    match?.finish(finish)
-  }
   setScreen('results')
   show('results')
   el('raceTime').textContent = timeText(finish) + ' s'
@@ -240,13 +253,14 @@ function endReplay() {
   if (screen !== 'replay') return
   // Finish the captured run at simulation speed if replay was skipped.
   while (playback < recording.length) race.step(recording[playback++])
-  results(true)
+  results()
 }
 function escape() {
   if (loading) return
   if (panel) back()
   else if (screen === 'race') show('paused')
   else if (screen === 'replay') endReplay()
+  else if (screen === 'celebration') results()
 }
 function toggleSound() {
   options.mute = !options.mute
@@ -285,6 +299,7 @@ btn('again').onclick = () => {
 }
 btn('watch').onclick = () => void start(true)
 btn('exitReplay').onclick = endReplay
+btn('skipCelebration').onclick = results
 btn('controls').onclick = () => {
   audio.welcome()
   show('help')
@@ -332,6 +347,11 @@ addEventListener('keydown', (e) => {
   if (!e.repeat && e.code === 'KeyM') toggleSound()
   if (!e.repeat && e.code === 'KeyF') full()
   if (panel) return
+  if (screen === 'celebration' && (e.code === 'Enter' || e.code === 'Space')) {
+    e.preventDefault()
+    if (!e.repeat) results()
+    return
+  }
   if (
     (e.code === 'Enter' || e.code === 'Space') &&
     screen === 'home' &&
@@ -423,6 +443,7 @@ function controls(): Input {
       else list[Math.max(i, 0)]?.click()
     }
   } else if (pressed(0) && screen === 'replay') endReplay()
+  else if (pressed(0) && screen === 'celebration') results()
   else if (pressed(3)) camera()
   lastButtons = buttons
   axisY = y
@@ -547,7 +568,12 @@ function loop(now: number) {
       if (race.runners[0].finishTime !== null) break
     }
     render(dt)
-    if (race.runners[0].finishTime !== null || (replay && playback === recording.length)) results(replay)
+    if (replay && (race.runners[0].finishTime !== null || playback === recording.length)) results()
+    else if (!replay && race.runners[0].finishTime !== null) celebrate()
+  } else if (screen === 'celebration') {
+    celebrationTime += dt
+    view.celebrate(champion, celebrationTime, t)
+    if (celebrationTime >= 3) results()
   }
   requestAnimationFrame(loop)
 }

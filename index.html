@@ -71,6 +71,14 @@
     <svg id="ghostMarker" hidden aria-hidden="true" viewBox="0 0 24 16"><path d="M1 1 12 7 23 1 23 7 12 14 1 7Z"/></svg>
   </section>
   <div id="cinema" hidden><strong>Replay</strong><button id="exitReplay">End replay <kbd>Esc</kbd></button></div>
+  <div id="celebration" hidden>
+    <div class="champion" role="status">
+      <svg aria-hidden="true"><use href="#cup"/></svg>
+      <div><span>Heat winner</span><strong id="champion"></strong></div>
+      <b id="winningTime"></b>
+    </div>
+    <button id="skipCelebration">Results <kbd>Esc</kbd></button>
+  </div>
   <div class="tools">
     <button id="mute" class="icon" aria-label="Mute sound" title="Mute sound (M)"><svg><use href="#sound"/></svg></button>
     <button id="settings" class="icon" aria-label="Settings" title="Settings"><svg><use href="#gear"/></svg></button>

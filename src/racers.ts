@@ -5,6 +5,8 @@ import { ground } from './hill'
 import type { FallPose } from './ragdoll'
 import { initialPhase, paceHz, sampleStride } from './stride'
 import type { Mode } from './simulation'
+import { raiseWheel } from './victory'
+import { smile } from './smile'
 
 type Kit = [number, number, number, number, number, number, number, number]
 // Bib, jersey, piping, shorts, hair mesh, hair tint, complexion, build.
@@ -70,10 +72,12 @@ function raceKit(atlas: THREE.Texture, wrinkles: THREE.Texture, kit: Kit, style:
   })
   const bib = raceNumber(num)
   const mud = { value: 0 }
+  const joy = { value: 0 }
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       uBib: { value: bib },
       uMud: mud,
+      uJoy: joy,
       uTrim: { value: new THREE.Color(trim) },
       uShirt: { value: new THREE.Color(jersey) },
       uShorts: { value: new THREE.Color(shorts) },
@@ -83,10 +87,10 @@ function raceKit(atlas: THREE.Texture, wrinkles: THREE.Texture, kit: Kit, style:
     })
     // Project print and piping in the bind pose so the shirt and bib fold as one.
     shader.vertexShader =
-      'attribute float _part; varying vec4 vGarment;\n' +
+      'attribute float _part; varying vec4 vGarment; uniform float uJoy;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\n vGarment = vec4(position, _part);',
+        '#include <begin_vertex>\n vGarment = vec4(position, _part);\n' + smile,
       )
     shader.fragmentShader =
       `
@@ -126,10 +130,10 @@ function raceKit(atlas: THREE.Texture, wrinkles: THREE.Texture, kit: Kit, style:
             || (edge<.21 && edge>.136 && abs(p.z-.03)<.022)
             || (p.y>1.442 && length(vec2(.85*p.x,p.z-.008))<.083)
             || (p.y>1.462 && edge>.09 && abs(p.z-.006)<.015)) weave=uTrim;
-          vec2 paper = vec2(-p.x, p.y-1.303);
+          vec2 paper = vec2(p.z > 0. ? p.x : -p.x, p.y-1.303);
           paper.y += paper.x*.041;
           paper = paper / vec2(.239,.174) + .5;
-          if (p.z<-.03 && all(greaterThan(paper,vec2(0.))) && all(lessThan(paper,vec2(1.)))) {
+          if ((p.z<-.03 || p.z>.04) && all(greaterThan(paper,vec2(0.))) && all(lessThan(paper,vec2(1.)))) {
             weave = texture2D(uBib,paper).rgb;
           }
           diffuseColor.rgb *= weave * (1.04+wear);
@@ -151,7 +155,7 @@ function raceKit(atlas: THREE.Texture, wrinkles: THREE.Texture, kit: Kit, style:
     `,
       )
   }
-  return { material, mud }
+  return { material, mud, joy }
 }
 
 // Retain the bib and cloth detail under a cool tint. A bright rim separates
@@ -336,13 +340,18 @@ export async function loadRacers() {
     suit.scale.set(kit[7], 1, Math.sqrt(kit[7]))
     const mesh = suit.getObjectByName('Athlete') as THREE.SkinnedMesh
     mesh.geometry = variants[kit[4]]
-    const { material, mud } = raceKit(atlas, wrinkles, kit, index)
+    const { material, mud, joy } = raceKit(atlas, wrinkles, kit, index)
     if (ghost) ghostKit(material)
     mesh.material = material
     mesh.castShadow = mesh.receiveShadow = !ghost
     mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.36)
     const pose = animate(mesh, suit, index, mud)
     pose('idle', 0, 0, 0)
-    return { root, pose, material }
+    function celebrate(wheel: THREE.Group, seconds: number) {
+      joy.value = 0.15 + 0.85 * THREE.MathUtils.smoothstep(seconds, 0.4, 1.25)
+      suit.scale.set(kit[7], 1, Math.sqrt(kit[7]))
+      raiseWheel(mesh.skeleton.bones, wheel, seconds)
+    }
+    return { root, pose, material, joy, celebrate, bib: kit[0] }
   }
 }
