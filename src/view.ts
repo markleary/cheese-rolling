@@ -5,6 +5,8 @@ import { loadRacers } from './racers'
 import { turf, blades, sequence } from './terrain'
 import { paint, scenery } from './scenery'
 import { type Race, radius, halfDepth } from './simulation'
+import type { RunnerPose } from './ghost'
+import type { ReplayShot } from './replay'
 
 const V = T.Vector3
 const rand = sequence(817)
@@ -171,20 +173,28 @@ export async function createView(canvas: HTMLCanvasElement) {
     scene.add(s)
     return s
   })
-  const people = Array.from({ length: 16 }, (_, i) => {
-    const { root, pose } = racer(i)
+  function athlete(i: number, ghost = false) {
+    const { root, pose, material } = racer(i, ghost)
     root.position.y = -0.9
     const group = new T.Group()
     group.add(root)
     scene.add(group)
-    return { group, pose }
-  })
+    function update(r: RunnerPose, time: number, y: number, grade: number) {
+      group.position.copy(r.pos)
+      group.quaternion.copy(r.rot)
+      if (!r.airTime && r.mode !== 'fall' && r.mode !== 'jump') group.position.y = y + 0.902
+      pose(r.mode, time + 4, r.speed, r.turn, grade, r.fallPose, r.stridePhase)
+    }
+    return { group, material, update }
+  }
+  const people = Array.from({ length: 16 }, (_, i) => athlete(i))
+  const ghost = athlete(0, true)
   scene.add(cheese)
   let low = false,
     shake = true,
-    lastMode = '',
+    lastMode: string | ReplayShot = '',
     fallFocus = 0,
-    sideline = -1
+    shoulder = 0
   function resize() {
     renderer.setPixelRatio(low ? Math.min(0.86, devicePixelRatio) : Math.min(1.5, devicePixelRatio))
     renderer.setSize(innerWidth, innerHeight, false)
@@ -204,12 +214,30 @@ export async function createView(canvas: HTMLCanvasElement) {
     point = new V(),
     goal = new V()
   const marker = new V()
-  function frame(race: Race, t: number, dt: number, angle: 'chase' | 'wide' | 'replay', cut = false) {
+  function project(p: RunnerPose['pos'], above: number) {
+    marker.copy(p)
+    marker.y += above
+    marker.project(camera)
+    return {
+      x: (marker.x + 1) * 50,
+      y: (1 - marker.y) * 50,
+      on: marker.z < 1 && marker.z > 0 && Math.abs(marker.x) < 0.97 && Math.abs(marker.y) < 0.89,
+    }
+  }
+  function frame(
+    race: Race,
+    t: number,
+    dt: number,
+    angle: 'chase' | 'wide' | ReplayShot,
+    cut = false,
+    leader?: RunnerPose,
+  ) {
     const player = race.runners[0],
       pos = player.pos,
       d = -pos.z,
       che = race.cheese
-    let mode: string = angle
+    const shot = typeof angle === 'object' ? angle : undefined
+    let mode: string | ReplayShot = angle
     cheese.position.copy(che.pos)
     cheese.quaternion.copy(che.rot)
     for (let i = 0; i < 17; i++) {
@@ -218,13 +246,7 @@ export async function createView(canvas: HTMLCanvasElement) {
       const x = p.x,
         y = ground(x, -p.z),
         grade = ground(x, -p.z - 0.5) - ground(x, -p.z + 0.5)
-      if (i < 16) {
-        const { group, pose } = people[i]
-        group.position.copy(p)
-        group.quaternion.copy(r.rot)
-        if (!r.airTime && r.mode !== 'fall' && r.mode !== 'jump') group.position.y = y + 0.902
-        pose(r.mode, t + 4, r.speed, r.turn, grade, r.fallPose, r.stridePhase)
-      }
+      if (i < 16) people[i].update(r, t, y, grade)
       const shadow = shadows[i]
       shadow.position.set(x, y + 0.047, p.z)
       shadow.quaternion.setFromUnitVectors(
@@ -232,6 +254,17 @@ export async function createView(canvas: HTMLCanvasElement) {
         new V(ground(x - 0.5, -p.z) - ground(x + 0.5, -p.z), 1, -grade).normalize(),
       )
       shadow.material.opacity = 0.66 * smooth(2, 0, p.y - y - (i === 16 ? radius : 0.89))
+    }
+    ghost.group.visible = !!leader
+    if (leader) {
+      const { x, z } = leader.pos
+      ghost.update(leader, t, ground(x, -z), ground(x, -z - 0.5) - ground(x, -z + 0.5))
+      // Ease in as the paths separate. Keep the space between the chase
+      // camera and the player clear when they pass the ghost.
+      const beside = smooth(0.2, 0.95, Math.abs(x - pos.x))
+      const ahead = smooth(0.15, 1, pos.z - z)
+      ghost.material.opacity = Math.max(beside, ahead) * smooth(3, 1, z - pos.z)
+      ghost.group.visible = ghost.material.opacity > 0
     }
     const wide = angle === 'wide'
     // Follow a low, sliding runner without orbiting with every roll.
@@ -246,6 +279,14 @@ export async function createView(canvas: HTMLCanvasElement) {
     const behind = pos.x - player.turn * 0.5
     const brow = smooth(9, -1, d)
     point.set(behind + 0.48 * brow, road + (wide ? 3.48 : 2.18) + jump * 0.46 + 0.74 * brow, pos.z + back)
+    // On the same line, look past the player's shoulder to keep the ghost
+    // visible over the brow. Ease the camera back as their paths diverge.
+    const aligned = leader
+      ? smooth(0, 2.5, pos.z - leader.pos.z) * smooth(1.6, 0.35, Math.abs(pos.x - leader.pos.x))
+      : 0
+    shoulder += (aligned - shoulder) * (cut ? 1 : 1 - Math.exp(-dt * 4))
+    point.x += shoulder * (wide ? 1.1 : 0.85)
+    point.y += shoulder * 0.4
     // Blend the road ahead with the actual subject position so the summit,
     // changing gradient and a hard landing never swallow the player.
     goal.set(pos.x + player.turn * 0.65, anchor + 0.78 - 0.53 * brow + jump * 0.54, pos.z - 0.69)
@@ -260,30 +301,24 @@ export async function createView(canvas: HTMLCanvasElement) {
       goal.set(che.pos.x - 0.045, che.pos.y + 0.255, che.pos.z + 0.16)
       fov = 61
     }
-    if (angle === 'replay' && t >= 0) {
-      if (player.fallPose && d < FINISH - 4) {
-        // Keep the entire fall in a single side-on tracking shot.
-        mode = 'tumble'
-        if (lastMode !== mode) sideline = pos.x > 0 ? -1 : 1
-        point.set(pos.x + sideline * 4.15, anchor + 0.78, pos.z + 0.6)
+    // Replay cameras look over the pack. At head height an athlete passing
+    // through the lens can cover the entire frame for a fraction of a second.
+    if (shot) {
+      if (shot.kind === 'tumble') {
+        const x = pos.x + shot.side * 4.15
+        point.set(x, ground(x, d - 0.6) + 3.3, pos.z + 0.6)
         goal.set(pos.x, anchor - 0.28 + 0.32 * jump, pos.z - 0.12)
         fov = 40
-      } else if (t < 2.42) {
-        mode = 'wheel'
+      } else if (shot.kind === 'wheel') {
         point.set(che.pos.x + 0.92, ground(che.pos.x, -che.pos.z - 1) + 0.84, che.pos.z + 0.93)
         goal.set(che.pos.x, che.pos.y + 0.1, che.pos.z)
-      } else if (d < FINISH - 14) {
-        mode = 'sideline'
-        const step = Math.floor(d / 18) * 18 + 10
-        const lateral = step % 36 === 10 ? -1 : 1
-        const sidex = lateral * (width(step) - 0.72)
-        mode += lateral + ':' + step
-        point.set(sidex, ground(sidex, step) + 1.58, -step)
+      } else if (shot.kind === 'sideline') {
+        const sidex = shot.side * (width(shot.mark) - 0.72)
+        point.set(sidex, ground(sidex, shot.mark) + 3.85, -shot.mark)
         goal.set(pos.x, pos.y, pos.z)
         fov = 43
-      } else {
-        mode = 'tape'
-        point.set(-5.2, ground(-5.2, FINISH + 6) + 1.1, -FINISH - 6)
+      } else if (shot.kind === 'tape') {
+        point.set(-5.2, ground(-5.2, FINISH + 5) + 2.8, -FINISH - 5)
         goal.set(pos.x, pos.y, pos.z)
         fov = 45
       }
@@ -296,23 +331,21 @@ export async function createView(canvas: HTMLCanvasElement) {
     camera.fov = fov
     camera.updateProjectionMatrix()
     camera.lookAt(target)
-    if (shake && angle !== 'replay' && t > 0)
+    if (shake && !shot && t > 0)
       camera.rotateZ(-player.turn * 0.036 + player.impact * 0.016 * Math.sin(t * 54))
-    const focus = mode === 'wheel' ? che.pos : pos
+    const focus = shot?.kind === 'wheel' ? che.pos : pos
     sun.target.position.copy(focus)
     sun.position.copy(focus).add(new V(22, 33, -13))
     wave(t)
     breeze(camera, t, low)
     bits(race, dt, cut)
     renderer.render(scene, camera)
-    marker.copy(che.pos)
-    marker.y += 0.43
-    marker.project(camera)
-    return {
-      x: (marker.x + 1) * 50,
-      y: (1 - marker.y) * 50,
-      on: marker.z < 1 && marker.z > 0 && Math.abs(marker.x) < 0.97 && Math.abs(marker.y) < 0.89,
-    }
+    const wheel = project(che.pos, 0.43)
+    const pin =
+      ghost.group.visible && ghost.material.opacity > 0.45
+        ? project(ghost.group.position, leader?.mode === 'fall' ? 1.02 : 1.18)
+        : undefined
+    return { ...wheel, ghost: pin?.on ? pin : undefined }
   }
   return { frame, configure, stats: () => renderer.info.render }
 }

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { testRagdoll } from './ragdoll-test'
 import { FINISH, ground, width } from '../src/hill'
+import { ReplayCameras } from '../src/replay'
 import { Race, type Input } from '../src/simulation'
 
 const run = { forward: 1, sprint: false, jump: false, steer: 0 }
@@ -62,6 +63,7 @@ async function heat(seed: number, strategy: Strategy) {
     const falling = new Set<number>()
     let peakRagdolls = 0
     const replayPoses: number[] = []
+    const cameras = new ReplayCameras()
     while (race.time < 25 && race.runners.some((r) => r.mode !== 'finish')) {
       if (strategy === 'pace') {
         if (p.balance < 0.18 || p.stamina < 0.09) pushing = false
@@ -73,6 +75,7 @@ async function heat(seed: number, strategy: Strategy) {
         steer: strategy === 'edge' ? 1 : 0,
         jump: strategy === 'leap' && race.time > 0 && race.time % 3 < 0.1,
       })
+      if (p.finishTime === null) cameras.record(race.time, p)
       if (p.mode === 'fall' && p.rot.x ** 2 + p.rot.z ** 2 > 0.7) inverted = true
       if (p.mode === 'run' && p.falls > 0) recovered = true
       if (c.finishTime === null) {
@@ -107,6 +110,17 @@ async function heat(seed: number, strategy: Strategy) {
     }
     for (const r of race.runners) assert.equal(falling.has(r.index), r.falls > 0)
     assert.equal(recorded.size, 16, 'some runners failed to finish, seed ' + seed)
+    // Sample the completed camera plan at physics resolution so even a
+    // single-tick cut during a tumble or finish fails this check.
+    let previous = cameras.at(-1)
+    for (let tick = 0; tick * Race.dt < p.finishTime!; tick++) {
+      const shot = cameras.at(tick * Race.dt)
+      if (shot === previous) continue
+      assert.notEqual(previous.kind, 'tape', 'finish camera must stay on the line')
+      assert(shot.start - previous.start >= 0.9, 'brief replay shot, seed ' + seed)
+      previous = shot
+    }
+    assert.equal(previous.kind, 'tape')
     assert(
       c.finishTime !== null && spinning && topSpeed > 10 && topSpeed < 36,
       'wheel should roll downhill, seed ' + seed,
@@ -135,6 +149,9 @@ async function heat(seed: number, strategy: Strategy) {
 
 await controls()
 testRagdoll()
+// This sprint used to insert three frames from the opposite rail just
+// before a fall and then place the camera inside an opponent.
+await heat(19, 'sprint')
 const steady = await heat(123, 'run')
 const flatOut = await heat(123, 'sprint')
 const paced = await heat(123, 'pace')
@@ -163,4 +180,4 @@ console.table(
     peakMps: s.topSpeed.toFixed(2),
   })),
 )
-console.log(samples.length + 1, 'heats passed, including repeatability, plus control checks')
+console.log(samples.length + 2, 'heats passed, including replay cameras, repeatability and control checks')

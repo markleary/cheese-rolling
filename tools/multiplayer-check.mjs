@@ -55,7 +55,7 @@ try {
     await screen('home')
     assert.ok(await page.evaluate(() => !!document.querySelector('#world').getContext('webgl2')))
   }
-  const names = ['Sam Finch', 'Alex Hill']
+  const names = ['Sam Finch', 'Alex Hill', 'Jo Reed']
   const inputs = page.locator('#lineup input')
   const lineup = () => inputs.evaluateAll((list) => list.map((input) => input.value))
   const invalid = async () => {
@@ -63,25 +63,46 @@ try {
     assert.ok(await page.locator('#setup').isVisible(), 'invalid lineup must remain in setup')
     assert.ok(await text('#setupError'), 'explain invalid names')
   }
-  const startTurn = async (button, name) => {
+  const ghost = async (leader, expectedGap) => {
+    assert.equal(await page.locator('#ghostInfo').isVisible(), !!leader, 'show only a live match leader')
+    if (!leader) return
+    assert.equal(await text('#ghostName'), leader)
+    const gap = await text('#ghostGap')
+    if (expectedGap) assert.match(gap, expectedGap)
+    if (/ahead|behind/i.test(gap)) assert.match(gap, /\d+(?:\.\d+)?\s*m\b/i, 'gap in metres')
+    return gap
+  }
+  const startTurn = async (button, name, leader) => {
     await click(button)
+    // Retry keeps the race screen active while the new heat loads.
+    await page.waitForSelector('#modal', { state: 'hidden' })
     await screen('race')
     await tick(0)
-    await wait(6.5)
+    await wait(4)
+    await ghost(leader)
+    if (button === 'again' && leader === names[0]) await shot('ghost-countdown')
+    await wait(2.5)
     assert.ok(await page.locator('#turnName').isVisible())
     assert.equal(await text('#turnName'), name)
     assert.ok(Number(await text('#time')) > 0)
+    await ghost(leader, /level/i)
     const progress = await page.locator('#wheel-progress').evaluate((e) => parseFloat(e.style.left))
     assert.ok(progress > 0 && progress < 100, 'cheese is rolling')
     return progress
   }
-  const finish = async (sprint, label) => {
+  const finish = async (sprint, label, leader, leaderTime) => {
     await page.keyboard.down('w')
     if (sprint) await page.keyboard.down('Shift')
     await wait(2)
     assert.ok(parseFloat(await text('#pace')) > 0, 'keyboard movement')
+    await ghost(leader, sprint ? /ahead/i : /behind/i)
     await shot(label + '-race')
-    await wait(16)
+    if (leaderTime !== undefined) {
+      await wait(leaderTime + 0.25 - Number(await text('#time')))
+      await ghost(leader, /finished/i)
+      await shot('ghost-finished')
+    }
+    await wait(20 - Number(await text('#time')))
     await page.keyboard.up('w')
     if (sprint) await page.keyboard.up('Shift')
     assert.equal(await page.getAttribute('body', 'data-screen'), 'results', 'finish within 26 s')
@@ -108,6 +129,7 @@ try {
     await tick(0)
     await wait(6)
     assert.ok(await page.locator('#cinema').isVisible())
+    await ghost()
     await shot(label + '-replay')
     await page.keyboard.press('Escape')
     await screen('results')
@@ -138,6 +160,9 @@ try {
   await click('addPlayer')
   assert.equal(await inputs.count(), 3)
   await page.locator('#lineup .removePlayer').last().click()
+  assert.deepEqual(await lineup(), names.slice(0, 2))
+  await click('addPlayer')
+  await inputs.last().fill(names[2])
   assert.deepEqual(await lineup(), names)
   await shot('setup')
 
@@ -147,13 +172,38 @@ try {
   assert.deepEqual((await standings())[0], [names[0], slow])
   assert.equal(await text('#upNext'), names[1])
   await replay('first')
-  assert.equal(await startTurn('again', names[1]), course, 'both turns share the cheese release')
+  assert.equal(await startTurn('again', names[1], names[0]), course, 'same cheese release on turn two')
   assert.ok((await text('#targetTime')).includes(slow.toFixed(2)), 'show the time to beat')
-  const fast = await finish(true, 'second')
+  const fast = await finish(true, 'second', names[0])
   assert.ok(fast < slow, 'sprinting player should beat the delayed runner')
+  assert.deepEqual((await standings()).slice(0, 2), [
+    [names[1], fast],
+    [names[0], slow],
+  ])
+  assert.equal(await text('#upNext'), names[2])
+  await replay('second')
+
+  // Alex overtook Sam. Jo must chase Alex's run, including after a retry.
+  assert.equal(await startTurn('again', names[2], names[1]), course)
+  assert.ok((await text('#targetTime')).includes(fast.toFixed(2)))
+  await wait(0.75)
+  assert.ok(await page.locator('#ghostMarker').isVisible(), 'locate the ghost in the field')
+  assert.ok(await page.locator('#ghost-progress').isVisible(), 'mark the ghost on the course')
+  await shot('ghost-chase')
+  await wait(1.25)
+  const behind = await ghost(names[1], /behind/i)
+  await shot('ghost-behind')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('#paused', { state: 'visible' })
+  assert.equal(await startTurn('retry', names[2], names[1]), course)
+  await wait(2)
+  assert.equal(await ghost(names[1], /behind/i), behind, 'retry must restart the same ghost')
+  const third = await finish(false, 'third', names[1], fast)
+  assert.ok(third > slow, 'the longest delay should put Jo last')
   assert.deepEqual(await standings(), [
     [names[1], fast],
     [names[0], slow],
+    [names[2], third],
   ])
   await replay('final')
 
@@ -166,17 +216,22 @@ try {
   await click('multiplayer')
   assert.deepEqual(await lineup(), names, 'remember lineup across reload')
   const savedTimes = await page.locator('#lineup .entrant strong').allTextContents()
-  assert.deepEqual(savedTimes.map(parseFloat), [slow, fast], 'setup shows the correct best beside each name')
+  assert.deepEqual(
+    savedTimes.map(parseFloat),
+    [slow, fast, third],
+    'setup shows the correct best beside each name',
+  )
   await shot('saved-lineup')
   await page.keyboard.press('Escape')
   await click('records')
   assert.ok(await page.locator('#profiles').isVisible())
   await shot('records')
   const bests = page.locator('#bests button')
-  assert.equal(await bests.count(), 2)
+  assert.equal(await bests.count(), names.length)
   for (const [name, time] of [
     [names[0], slow],
     [names[1], fast],
+    [names[2], third],
   ]) {
     const record = bests.filter({ hasText: name })
     assert.ok((await record.textContent()).includes(time.toFixed(2)), 'remember best for ' + name)
@@ -200,7 +255,7 @@ try {
   await click('guest')
   assert.equal(await text('#record'), guestBest)
   assert.deepEqual(errors, [])
-  console.log('PASS', address, { slow, fast })
+  console.log('PASS', address, { slow, fast, third })
 } finally {
   await browser.close()
 }

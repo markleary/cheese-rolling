@@ -128,6 +128,57 @@ try {
   await shot('replay')
   await page.keyboard.press('Escape')
   assert.equal(await page.getAttribute('body', 'data-screen'), 'results')
+
+  // Reproduce a sprint where the old tumble camera passed through a runner.
+  // Pin just this heat's seed and use the real Watch replay flow.
+  await page.evaluate(() => {
+    const random = crypto.getRandomValues
+    crypto.getRandomValues = function (values) {
+      if (!(values instanceof Uint32Array && values.length === 1)) return random.call(this, values)
+      crypto.getRandomValues = random
+      values[0] = 19
+      return values
+    }
+  })
+  await click('again')
+  await page.waitForSelector('[data-screen=race]', { state: 'attached' })
+  await tick(0)
+  await page.keyboard.down('w')
+  await page.keyboard.down('Shift')
+  await wait(20)
+  await page.keyboard.up('Shift')
+  await page.keyboard.up('w')
+  await page.waitForSelector('[data-screen=results]', { state: 'attached' })
+  const finish = await page.locator('#raceTime').textContent()
+  await click('watch')
+  await page.waitForSelector('[data-screen=replay]', { state: 'attached' })
+  await tick(0)
+  await wait(7.5)
+  // The flash was four nearly black frames at 7.85 seconds of playback.
+  // Read the WebGL canvas immediately after each frame, before compositing.
+  const darkest = await page.evaluate(() => {
+    const canvas = document.querySelector('#world')
+    const sample = document.createElement('canvas')
+    sample.width = 64
+    sample.height = 36
+    const ctx = sample.getContext('2d', { willReadFrequently: true })
+    let min = 255
+    for (let frame = 0; frame < 36; frame++) {
+      window.advance(1000 / 60)
+      ctx.drawImage(canvas, 0, 0, 64, 36)
+      const pixels = ctx.getImageData(0, 0, 64, 36).data
+      let sum = 0
+      for (let i = 0; i < pixels.length; i += 4) sum += pixels[i] + pixels[i + 1] + pixels[i + 2]
+      min = Math.min(min, sum / (64 * 36 * 3))
+    }
+    return min
+  })
+  assert(darkest > 55, 'replay camera obscured by a near-black frame')
+  await shot('replay-tumble')
+  await wait(10)
+  assert.equal(await page.getAttribute('body', 'data-screen'), 'results')
+  assert.equal(await page.locator('#raceTime').textContent(), finish)
+
   await click('again')
   await page.waitForSelector('[data-screen=race]', { state: 'attached' })
   const pad = async (n, value) =>

@@ -10,7 +10,9 @@ Race 15 computer-controlled runners down Cooper’s Hill in Gloucestershire. You
 
 Choose **Multiplayer**, enter two or more different names in running order, and select **Start match**. Each person races the same cheese release and starting field against 15 computer runners. Pass the controls after the finish and let the next player select **Start next turn**. The first runner sets the time to beat. Every turn counts once, including after a replay.
 
-The fastest time in this match wins. Ties to the hundredth share a place. **Rematch** keeps the running order and generates a new race for the group. A controller can start a match using the default names. Use the keyboard to edit them.
+From the second turn, a translucent blue ghost repeats the fastest run in this match, including jumps and tumbles. You can run straight through it. Follow the blue marker on the course bar or check the gap at the top right to see how many metres you’re ahead or behind down the slope. If the ghost finishes first, the gap switches to seconds.
+
+The fastest time in this match wins. Ties to the hundredth share a place and the first player to set that time keeps the ghost. **Rematch** clears the ghost, keeps the running order and generates a new race for the group. A controller can start a match using the default names. Use the keyboard to edit them.
 
 **Players & records** lets you choose a name for solo racing and see everyone's personal bests. Solo and multiplayer runs count toward the same named record. The original guest record stays separate. Names, times, the last lineup and settings are stored in this browser on this site. Reloading ends a match in progress. With storage disabled, records last only until you leave the page.
 

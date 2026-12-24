@@ -153,6 +153,8 @@ export function playerForms(close: () => void, usingPad: () => boolean, start: (
 
 export function turnInfo(match?: Match) {
   const runner = match?.next ?? book.solo
+  el('ghostInfo').hidden = !match?.ghost
+  el('ghostName').textContent = match?.ghost?.name ?? ''
   el('turnInfo').hidden = !runner
   el('turnName').textContent = runner
   el('turnCount').textContent = match ? 'Turn ' + (match.turn + 1) + ' / ' + match.names.length : 'Solo'

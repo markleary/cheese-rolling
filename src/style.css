@@ -4,6 +4,7 @@
 @import '@fontsource/barlow-condensed/latin-700.css';
 :root {
   --gold: #ffc029;
+  --ghost: #70f4ff;
   --white: #fffcf0;
   --ink: #131915;
   --display: 'Anton', Impact, sans-serif;
@@ -316,6 +317,26 @@ h1 span,
   height: 19px;
   background: url('/wheel.svg') center/cover;
   transform: translateX(-50%);
+}
+#ghost-progress {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  transform: translateX(-50%);
+  border: 7px solid transparent;
+  border-top: 10px solid var(--ghost);
+  border-bottom: 0;
+  filter: drop-shadow(0 1px 2px #001518);
+}
+#ghostMarker {
+  position: fixed;
+  width: 24px;
+  height: 16px;
+  transform: translate(-50%, -100%);
+  stroke: #073a42;
+  stroke-width: 1px;
+  fill: var(--ghost);
+  filter: drop-shadow(0 2px 2px #001518aa);
 }
 .checks {
   position: absolute;
@@ -658,19 +679,49 @@ thead,
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-#turnInfo {
+#turnInfo,
+#ghostInfo {
   position: absolute;
   top: calc(4% + clamp(47px, 6.3vw, 89px));
-  left: 3.3%;
   align-items: flex-start;
   flex-direction: column;
   text-transform: uppercase;
   font: 700 clamp(15px, 1.25vw, 21px)/1.35 var(--type);
   letter-spacing: 0.05em;
   padding: 6px 13px 7px;
-  border-left: 3px solid var(--gold);
   border-radius: 3px;
   background: linear-gradient(95deg, #101a17df, #0e150fa0);
+}
+#turnInfo {
+  left: 3.3%;
+  border-left: 3px solid var(--gold);
+}
+#ghostInfo {
+  right: 3.15%;
+  top: calc(4.15vh + 60px);
+  border-right: 3px solid var(--ghost);
+  background: linear-gradient(95deg, #0a181abe, #0d2023eb);
+  text-align: right;
+  min-width: 11em;
+}
+.ghostLabel {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  color: var(--ghost);
+  gap: 0.4em;
+}
+#ghostName {
+  border-left: 1px solid #d3f9ff80;
+  padding-left: 0.45em;
+  max-width: 18vw;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#ghostGap {
+  font-size: 1.18em;
+  font-variant-numeric: tabular-nums;
 }
 #turnName {
   color: var(--gold);
@@ -942,7 +993,8 @@ dialog:has(#round:not([hidden])) h2 {
   #soloPlayer {
     max-width: 24vw;
   }
-  #turnInfo {
+  #turnInfo,
+  #ghostInfo {
     font-size: 13px;
   }
 }
@@ -960,6 +1012,10 @@ dialog:has(#round:not([hidden])) h2 {
     top: 3%;
     left: 32%;
     max-width: 35vw;
+  }
+  #ghostInfo {
+    top: auto;
+    bottom: 10%;
   }
 }
 @media (max-width: 430px) {

@@ -10,7 +10,9 @@ import {
   showPlayers,
   turnInfo,
 } from './players'
-import { FINISH, ground } from './hill'
+import { FINISH, ground, smooth } from './hill'
+import { gapText } from './ghost'
+import { ReplayCameras } from './replay'
 import { createView } from './view'
 
 type Screen = 'home' | 'race' | 'results' | 'replay'
@@ -40,6 +42,7 @@ let loading = false,
   accum = 0,
   stamp = performance.now(),
   recording: Input[] = [],
+  replayCameras = new ReplayCameras(),
   playback = 0
 let wasBest = false,
   replayable = true
@@ -175,9 +178,11 @@ async function start(replay = false) {
   el('loading').textContent = ''
   if (!replay) {
     seed = match?.seed ?? newSeed()
+    match?.startTurn()
     runner = turnInfo(match)
     peak = 0
     recording = []
+    replayCameras = new ReplayCameras()
     wasBest = false
     replayable = true
   }
@@ -435,7 +440,16 @@ function render(dt: number, cut = false) {
   const p = race.runners[0],
     wheel = race.cheese,
     replay = screen === 'replay'
-  const m = view.frame(race, t, dt, replay ? 'replay' : options.wide ? 'wide' : 'chase', cut)
+  const leader = replay ? undefined : match?.ghost
+  const ghost = leader?.run.at(Math.round(t / Race.dt))
+  const m = view.frame(
+    race,
+    t,
+    dt,
+    replay ? replayCameras.at(t) : options.wide ? 'wide' : 'chase',
+    cut,
+    ghost,
+  )
   if (replay) return
   const dist = Math.hypot(p.pos.x - wheel.pos.x, p.pos.z - wheel.pos.z, p.pos.y - wheel.pos.y)
   audio.update({
@@ -457,6 +471,19 @@ function render(dt: number, cut = false) {
   el('progress').style.width = 100 * frac(-p.pos.z / FINISH) + '%'
   el('wheel-progress').hidden = wheel.finishTime !== null
   el('wheel-progress').style.left = 100 * frac(-wheel.pos.z / FINISH) + '%'
+  el('ghost-progress').hidden = !ghost
+  el('ghostMarker').toggleAttribute('hidden', !m.ghost)
+  if (m.ghost) {
+    el('ghostMarker').style.left = m.ghost.x + '%'
+    el('ghostMarker').style.top = m.ghost.y + '%'
+  }
+  if (ghost) {
+    el('ghost-progress').style.left = 100 * frac(-ghost.pos.z / FINISH) + '%'
+    el('ghostGap').textContent = gapText(p.pos.z, ghost.pos.z)
+  } else if (leader) {
+    el('ghostGap').textContent =
+      t < 0 ? 'Starts at GO' : 'Finished  ·  +' + (t - leader.time).toFixed(2) + ' s'
+  }
   for (const stat of ['balance', 'stamina'] as const) {
     el(stat).style.transform = 'scaleX(' + p[stat] + ')'
     el(stat).style.backgroundColor = p[stat] < 0.23 ? '#ff583d' : ''
@@ -480,6 +507,15 @@ function render(dt: number, cut = false) {
   el('locator').hidden = !m.on || t < -0.9 || wheel.finishTime !== null || dist < 4
   el('locator').style.left = m.x + '%'
   el('locator').style.top = m.y + '%'
+  // Let the ghost stay readable when both markers cross. The cheese
+  // remains visible on the course bar.
+  let opacity = 1
+  if (m.ghost) {
+    const dx = ((m.x - m.ghost.x) * innerWidth) / 100
+    const dy = ((m.y - m.ghost.y) * innerHeight) / 100
+    opacity = smooth(24, 42, Math.hypot(dx, Math.max(0, -dy, dy - 50)))
+  }
+  el('locator').style.opacity = String(opacity)
 }
 function loop(now: number) {
   const dt = Math.min(0.16, Math.max(0, (now - stamp) * 0.001))
@@ -499,8 +535,11 @@ function loop(now: number) {
         race.step(recording[playback++])
       } else {
         race.step(input)
-        if (recording.length < 120 * 120) recording.push(input)
-        else replayable = false
+        if (match && race.time >= 0) match.recording.capture(race.runners[0])
+        if (recording.length < 120 * 120) {
+          recording.push(input)
+          replayCameras.record(race.time, race.runners[0])
+        } else replayable = false
         peak = Math.max(peak, race.runners[0].speed)
       }
       t = race.time

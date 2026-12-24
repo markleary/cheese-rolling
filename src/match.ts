@@ -1,3 +1,5 @@
+import { GhostRun } from './ghost'
+
 // The clock displays hundredths. Two identical displayed times share a place.
 export const raceTime = (seconds: number) => Number(seconds.toFixed(2))
 export const timeText = (seconds: number) => seconds.toFixed(2).padStart(5, '0')
@@ -16,6 +18,8 @@ export function checkLineup(names: string[]) {
 
 export class Match {
   private times: number[] = []
+  recording = new GhostRun()
+  ghost?: { name: string; time: number; run: GhostRun }
   constructor(
     readonly names: string[],
     readonly seed: number,
@@ -33,13 +37,19 @@ export class Match {
     return this.names[this.turn]
   }
   get target() {
-    return this.times.length ? Math.min(...this.times) : null
+    return this.ghost?.time ?? null
+  }
+
+  startTurn() {
+    this.recording = new GhostRun()
   }
 
   finish(seconds: number) {
     if (this.complete) throw new Error('No turns remaining')
     if (!validTime(seconds)) throw new Error('Invalid finish time')
-    this.times.push(raceTime(seconds))
+    const time = raceTime(seconds)
+    if (!this.ghost || time < this.ghost.time) this.ghost = { name: this.next!, time, run: this.recording }
+    this.times.push(time)
   }
 
   standings() {

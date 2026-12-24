@@ -154,6 +154,31 @@ function raceKit(atlas: THREE.Texture, wrinkles: THREE.Texture, kit: Kit, style:
   return { material, mud }
 }
 
+// Retain the bib and cloth detail under a cool tint. A bright rim separates
+// the translucent silhouette from the grass and the rest of the field.
+function ghostKit(material: THREE.MeshStandardMaterial) {
+  material.transparent = true
+  material.depthWrite = false
+  material.side = THREE.FrontSide
+  const kit = material.onBeforeCompile
+  material.customProgramCacheKey = () => 'ghost'
+  material.onBeforeCompile = (shader, renderer) => {
+    kit(shader, renderer)
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <map_fragment>', 'diffuseColor.a = 1.;\n#include <map_fragment>')
+      .replace(
+        '#include <opaque_fragment>',
+        `
+        float lightness = dot(outgoingLight, vec3(.3, .6, .1));
+        float rim = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.);
+        outgoingLight = vec3(.005, .71, 1.) * (.55 + lightness) + vec3(.6, 1., 1.) * rim;
+        diffuseColor.a = opacity * (.57 + .4 * rim);
+        #include <opaque_fragment>
+      `,
+      )
+  }
+}
+
 // Once the ragdoll is released, the shortest rotation back to running can
 // sweep a foot through the hillside. Raise each chain about its root until
 // the contact point clears the local tangent plane, keeping bone lengths.
@@ -302,7 +327,7 @@ export async function loadRacers() {
     geometry.setIndex(new THREE.BufferAttribute(selection, 1))
     return geometry
   })
-  return (index: number) => {
+  return (index: number, ghost = false) => {
     const kit = kits[index % kits.length]
     const root = new THREE.Group()
     const suit = clone(model.scene)
@@ -312,11 +337,12 @@ export async function loadRacers() {
     const mesh = suit.getObjectByName('Athlete') as THREE.SkinnedMesh
     mesh.geometry = variants[kit[4]]
     const { material, mud } = raceKit(atlas, wrinkles, kit, index)
+    if (ghost) ghostKit(material)
     mesh.material = material
-    mesh.castShadow = mesh.receiveShadow = true
+    mesh.castShadow = mesh.receiveShadow = !ghost
     mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.36)
     const pose = animate(mesh, suit, index, mud)
     pose('idle', 0, 0, 0)
-    return { root, pose }
+    return { root, pose, material }
   }
 }

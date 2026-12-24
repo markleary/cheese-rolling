@@ -234,7 +234,8 @@ export class Runner {
     this.weight = 63 + 23 * this.random()
     this.phase = Math.PI * 2 * this.random()
     this.reaction = index ? 0.01 + 0.24 * this.random() : 0
-    this.pace = index ? 0.82 + 0.177 * this.random() : 1
+    // Only the quickest few can match the player's base pace on a straight.
+    this.pace = index ? 0.835 + 0.175 * this.random() : 1
     this.nerve = this.random()
     this.footing = index ? 0.78 + this.random() * 0.5 : 1
     this.preferredLine = x / width(0)
