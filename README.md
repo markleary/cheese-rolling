@@ -21,7 +21,7 @@ Race 15 computer-controlled runners down Cooper’s Hill in Gloucestershire. You
 
 Use short bursts of speed. Keep an eye on the balance bar, especially when turning or landing on the steep middle section. Mud cuts traction. Ease off before the bar runs out. If you fall, braking helps you stand sooner.
 
-The game stores settings and your best time in this browser. A replay rebuilds your last heat from its random seed and recorded inputs at a slower speed, with a wheel camera, sideline cameras and a finish view. Replays are silent and available for heats under two minutes. Use Settings to lower the graphics cost or disable camera shake. A browser may require a click or keypress before it allows sound.
+The game stores settings and your best time in this browser. A replay rebuilds your last heat from its random seed and recorded inputs at a slower speed, with a wheel camera, sideline cameras, a close tracking shot during tumbles and a finish view. Replays are silent and available for heats under two minutes. Use Settings to lower the graphics cost or disable camera shake. A browser may require a click or keypress before it allows sound.
 
 ### Course and race research
 
@@ -37,7 +37,8 @@ Recreate the 81 × 141 sample grid in `src/elevation.json` with `python3 tools/e
 
 - Rapier steps at 120 Hz with gravity of 9.81 m/s². Its half-metre ground triangles follow the interpolated survey and small procedural divots. The course has two collision meshes for the orange netting.
 - The wheel is a 4 kg rounded cylinder with continuous collision detection, initial spin and surface-dependent friction and restitution. Published dimensions vary. The game uses a [30 cm diameter](https://www.agsmovers.com/news/fun-fact-cheese-rolling-on-coopers-hill/) and an estimated 7.6 cm thickness. Race speed, grip, impacts and recovery times are game tuning choices.
-- Runners are motor-controlled dynamic bodies. A fall unlocks body rotation and changes the collision shape to a tucked torso with a separate head collider. Joint poses follow the impact, stride and slope procedurally. Individual arms and legs do not have independent rigid bodies.
+- The player and all 15 opponents use the same fall physics. Each runner switches from a motor-controlled capsule to 15 dynamic bodies joined at the waist, neck, shoulders, elbows, wrists, hips, knees and ankles. The current stride and speed set the initial pose and momentum. Hands and feet collide with the turf, other runners and the nets. Rapier drives the skeleton until the runner starts getting up.
+- Joint ranges, muscle damping and body shapes approximate human motion. While the runner gets up, animation blends the last simulated pose into a crouch and the next stride. A terrain check lifts limbs that would pass through the slope. Minor clipping can still occur on rough ground or when runners pile up.
 - This version models one men’s downhill heat. The runners share one skinned base with variations in build, hair, complexion, kit, posture and bib. The crowd and trees use layered camera-facing images, with some repeated poses. The title artwork and distant panorama are illustrative.
 
 ### Development

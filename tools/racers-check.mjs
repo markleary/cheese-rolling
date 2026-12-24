@@ -16,7 +16,9 @@ const server = await createServer({
           <!doctype html><body style="margin:0"><script type="module">
           import * as THREE from 'three'
           import { loadRacers } from '/src/racers.ts'
-          window.harness = { THREE, make: await loadRacers() }
+          import { Race } from '/src/simulation.ts'
+          import { ground } from '/src/hill.ts'
+          window.harness = { THREE, make: await loadRacers(), Race, ground }
           </script></body>`,
           )
           res.setHeader('content-type', 'text/html')
@@ -92,6 +94,67 @@ try {
       }
     return worst
   })
+  const recoveryDepth = await page.evaluate(async () => {
+    const { THREE: T, make, Race, ground } = window.harness
+    const race = await Race.create(4)
+    const rigs = race.runners.map(({ index }) => {
+      const { root, pose } = make(index)
+      const group = new T.Group()
+      root.position.y = -0.9
+      group.add(root)
+      return { group, pose, mesh: root.getObjectByName('Athlete') }
+    })
+    const input = { forward: 1, sprint: true, steer: 0, jump: false }
+    const falls = new Set(),
+      recoveries = new Set()
+    const v = new T.Vector3()
+    let depth = 0
+    try {
+      while (race.time < 15) {
+        race.step(input)
+        race.step(input)
+        for (const r of race.runners) {
+          const { group, pose, mesh } = rigs[r.index]
+          const { x, z } = r.pos
+          const grade = ground(x, -z - 0.5) - ground(x, -z + 0.5)
+          group.position.copy(r.pos)
+          group.quaternion.copy(r.rot)
+          pose(r.mode, race.time + 4, r.speed, r.turn, grade, r.fallPose, r.stridePhase)
+          if (!r.fallPose) continue
+          group.updateMatrixWorld(true)
+          const bones = mesh.skeleton.bones
+          if (!r.fallPose.recovery) {
+            falls.add(r.index)
+            if (bones.some((b, j) => !b.quaternion.equals(r.fallPose.local[j])))
+              throw Error('Tumbling skeleton diverged from Rapier')
+            if (v.setFromMatrixPosition(bones[0].matrixWorld).distanceTo(r.pos) > 0.0001)
+              throw Error('Tumbling pelvis drifted away from body')
+          } else {
+            recoveries.add(r.index)
+            const positions = mesh.geometry.attributes.position
+            // Sample the skin as well as bone pivots to catch a shoe or
+            // palm cutting through the hillside while getting back up.
+            for (let i = 0; i < positions.count; i += 11) {
+              mesh.applyBoneTransform(i, v.fromBufferAttribute(positions, i))
+              v.applyMatrix4(mesh.matrixWorld)
+              depth = Math.max(depth, ground(v.x, -v.z) - v.y)
+            }
+          }
+        }
+      }
+    } finally {
+      race.dispose()
+    }
+    if (!falls.has(0) || !recoveries.has(0) || falls.size < 2 || recoveries.size < 2)
+      throw Error('Expected player and AI tumbles and recovery')
+    if (!(depth < 0.065)) throw Error('Recovery clipped through terrain by ' + depth + ' m')
+    return depth
+  })
+  console.log(
+    'Rapier pose sync passed. Peak sampled recovery penetration was ' +
+      (100 * recoveryDepth).toFixed(1) +
+      ' cm.',
+  )
   if (errors.length) throw Error(errors.join('\n'))
   if (process.argv[2]) await page.screenshot({ path: process.argv[2] })
   console.log(

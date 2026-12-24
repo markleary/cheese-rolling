@@ -1,5 +1,6 @@
 // Run with node --import tsx tools/sim-test.ts [extra heats].
 import assert from 'node:assert/strict'
+import { testRagdoll } from './ragdoll-test'
 import { FINISH, ground, width } from '../src/hill'
 import { Race, type Input } from '../src/simulation'
 
@@ -58,6 +59,9 @@ async function heat(seed: number, strategy: Strategy) {
       highest = 0
     assert.equal(race.runners.length, 16)
     const recorded = new Map<number, number>()
+    const falling = new Set<number>()
+    let peakRagdolls = 0
+    const replayPoses: number[] = []
     while (race.time < 25 && race.runners.some((r) => r.mode !== 'finish')) {
       if (strategy === 'pace') {
         if (p.balance < 0.18 || p.stamina < 0.09) pushing = false
@@ -79,7 +83,17 @@ async function heat(seed: number, strategy: Strategy) {
         topSpeed = Math.max(topSpeed, c.speed)
         highest = Math.max(highest, clearance)
       }
+      let active = 0
       for (const r of race.runners) {
+        assert.equal(!!r.fallPose, r.mode === 'fall')
+        if (r.fallPose?.recovery === 0) {
+          active++
+          falling.add(r.index)
+          const pose = r.fallPose.local
+          assert.equal(pose.length, 17)
+          if (strategy === 'pace' && seed === 123 && Math.round(race.time / Race.dt) % 30 === 0)
+            replayPoses.push(r.index, pose[6].x, pose[9].x, pose[12].x, pose[15].x)
+        }
         assert(Number.isFinite(r.speed) && r.speed < 35)
         assert(r.stamina >= 0 && r.stamina <= 1 && r.balance >= 0 && r.balance <= 1)
         assert(Math.abs(r.pos.x) <= width(-r.pos.z))
@@ -89,7 +103,9 @@ async function heat(seed: number, strategy: Strategy) {
           assert.equal(r.finishTime, recorded.get(r.index), 'crossing time changed')
         }
       }
+      peakRagdolls = Math.max(peakRagdolls, active)
     }
+    for (const r of race.runners) assert.equal(falling.has(r.index), r.falls > 0)
     assert.equal(recorded.size, 16, 'some runners failed to finish, seed ' + seed)
     assert(
       c.finishTime !== null && spinning && topSpeed > 10 && topSpeed < 36,
@@ -106,6 +122,8 @@ async function heat(seed: number, strategy: Strategy) {
       aiFalls: race.runners.slice(1).reduce((total, r) => total + r.falls, 0),
       inverted,
       recovered,
+      peakRagdolls,
+      replayPoses,
       topSpeed,
       highest,
       cheeseTime: c.finishTime,
@@ -116,6 +134,7 @@ async function heat(seed: number, strategy: Strategy) {
 }
 
 await controls()
+testRagdoll()
 const steady = await heat(123, 'run')
 const flatOut = await heat(123, 'sprint')
 const paced = await heat(123, 'pace')
@@ -125,7 +144,8 @@ assert.deepEqual(await heat(123, 'pace'), paced, 'fixed inputs and seed must rep
 assert(paced.seconds < steady.seconds)
 assert(flatOut.falls > 0 && flatOut.recovered, 'unbroken sprint should cause a recoverable tumble')
 assert(flatOut.inverted || edge.inverted || leap.inverted, 'expect at least one head-over-heels flip')
-assert(flatOut.aiFalls > 0)
+assert(flatOut.aiFalls > 0 && flatOut.peakRagdolls >= 2)
+assert(paced.replayPoses.length > 0)
 assert(paced.cheeseTime < paced.seconds && paced.highest > 0.35)
 assert(edge.falls > 0)
 const samples = [steady, flatOut, paced, edge, leap]

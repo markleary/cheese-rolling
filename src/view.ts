@@ -77,7 +77,8 @@ function looseEarth(scene: T.Scene) {
       if (r.mode !== 'fall' && r.mode !== 'run') continue
       if (r.airTime > 0.06 || r.speed < 2 || rand() > dt * (r.mode === 'fall' ? 30 : 4)) continue
       const b = bits[cursor++ % count]
-      b.pos.set(r.pos.x + rand() * 0.4 - 0.2, ground(r.pos.x, -r.pos.z) + 0.07, r.pos.z)
+      const { x, z } = r.fallPose?.contact ?? r.pos
+      b.pos.set(x + rand() * 0.4 - 0.2, ground(x, -z) + 0.07, z)
       b.v.set((rand() - 0.5) * 2.3, rand() * 2.25, rand() * 1.85)
       b.life = 0.36 + rand() * 0.28
       b.scale = 0.009 + rand() * 0.023
@@ -180,7 +181,9 @@ export async function createView(canvas: HTMLCanvasElement) {
   scene.add(cheese)
   let low = false,
     shake = true,
-    lastMode = ''
+    lastMode = '',
+    fallFocus = 0,
+    sideline = -1
   function resize() {
     renderer.setPixelRatio(low ? Math.min(0.86, devicePixelRatio) : Math.min(1.5, devicePixelRatio))
     renderer.setSize(innerWidth, innerHeight, false)
@@ -219,7 +222,7 @@ export async function createView(canvas: HTMLCanvasElement) {
         group.position.copy(p)
         group.quaternion.copy(r.rot)
         if (!r.airTime && r.mode !== 'fall' && r.mode !== 'jump') group.position.y = y + 0.902
-        pose(r.mode, t + 4, r.speed, r.turn, grade)
+        pose(r.mode, t + 4, r.speed, r.turn, grade, r.fallPose, r.stridePhase)
       }
       const shadow = shadows[i]
       shadow.position.set(x, y + 0.047, p.z)
@@ -229,19 +232,26 @@ export async function createView(canvas: HTMLCanvasElement) {
       )
       shadow.material.opacity = 0.66 * smooth(2, 0, p.y - y - (i === 16 ? radius : 0.89))
     }
-    const wide = angle === 'wide',
-      back = wide ? 6.55 : 3.92
+    const wide = angle === 'wide'
+    // Follow a low, sliding runner without orbiting with every roll.
+    const falling = player.fallPose ? 1 - player.fallPose.recovery : 0
+    fallFocus += (falling - fallFocus) * (cut ? 1 : 1 - Math.exp(-dt * 8))
+    const back = wide ? 6.55 : 3.92 - 1.12 * fallFocus
     const anchor = ground(pos.x, d) + 1.01
     const jump = Math.max(0, pos.y - anchor)
     const road = ground(pos.x, d - back)
     const speed = smooth(3, 11, player.speed)
-    let fov = wide ? 62 : 53 + speed * 5
+    let fov = wide ? 62 : 53 + speed * 5 - 4 * fallFocus
     const behind = pos.x - player.turn * 0.5
     const brow = smooth(9, -1, d)
     point.set(behind + 0.48 * brow, road + (wide ? 3.48 : 2.18) + jump * 0.46 + 0.74 * brow, pos.z + back)
     // Blend the road ahead with the actual subject position so the summit,
     // changing gradient and a hard landing never swallow the player.
     goal.set(pos.x + player.turn * 0.65, anchor + 0.78 - 0.53 * brow + jump * 0.54, pos.z - 0.69)
+    if (!wide) {
+      point.y += 0.44 * fallFocus
+      goal.y -= 0.91 * fallFocus
+    }
     if (t < -1.21) {
       mode = 'intro'
       const f = smooth(-4, -1.2, t)
@@ -250,7 +260,14 @@ export async function createView(canvas: HTMLCanvasElement) {
       fov = 61
     }
     if (angle === 'replay' && t >= 0) {
-      if (t < 2.42) {
+      if (player.fallPose && d < FINISH - 4) {
+        // Keep the entire fall in a single side-on tracking shot.
+        mode = 'tumble'
+        if (lastMode !== mode) sideline = pos.x > 0 ? -1 : 1
+        point.set(pos.x + sideline * 4.15, anchor + 0.78, pos.z + 0.6)
+        goal.set(pos.x, anchor - 0.28 + 0.32 * jump, pos.z - 0.12)
+        fov = 40
+      } else if (t < 2.42) {
         mode = 'wheel'
         point.set(che.pos.x + 0.92, ground(che.pos.x, -che.pos.z - 1) + 0.84, che.pos.z + 0.93)
         goal.set(che.pos.x, che.pos.y + 0.1, che.pos.z)

@@ -1,5 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat'
-import { Quaternion } from 'three'
+import { Quaternion, Vector3 } from 'three'
+import { Ragdoll, type FallPose } from './ragdoll'
+import { initialPhase, paceHz, stridePose } from './stride'
 import { FINISH, ground, width, cover } from './hill'
 
 export interface Input {
@@ -171,7 +173,6 @@ class Wheel {
 }
 
 const stand = { half: 0.635, radius: 0.255 }
-const tuck = { half: 0.28, radius: 0.32 }
 
 export class Runner {
   pos: Vector
@@ -192,7 +193,9 @@ export class Runner {
 
   private readonly body: RAPIER.RigidBody
   private readonly torso: RAPIER.Collider
-  private readonly head: RAPIER.Collider
+  stridePhase: number
+  fallPose?: FallPose
+  private ragdoll?: Ragdoll
   private readonly random: () => number
   readonly index: number
   private readonly reaction: number
@@ -205,7 +208,6 @@ export class Runner {
   private jumpDown = false
   private jumpBuffer = 0
   private hopCooldown = 0
-  private standing = false
   private fallLeft = 0
   private recovery = 0
   private recoveryRotation = new Quaternion()
@@ -216,7 +218,12 @@ export class Runner {
   private wasGrounded = true
   private lineAngle = 0
 
-  constructor(world: RAPIER.World, index: number, seed: number) {
+  constructor(
+    private readonly world: RAPIER.World,
+    index: number,
+    seed: number,
+  ) {
+    this.stridePhase = initialPhase(index)
     this.index = index
     this.random = randomSequence(seed ^ Math.imul(index + 1, 0x9e3779b1))
     const offset = index === 0 ? 0 : Math.ceil(index / 2) * (index % 2 ? -1 : 1)
@@ -244,14 +251,6 @@ export class Runner {
         .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
         .setMass(this.weight)
         .setRestitution(0.02),
-      this.body,
-    )
-    this.head = world.createCollider(
-      RAPIER.ColliderDesc.ball(0.15)
-        .setTranslation(0, 0.59, -0.15)
-        .setMass(5)
-        .setEnabled(false)
-        .setFriction(0.5),
       this.body,
     )
   }
@@ -289,68 +288,76 @@ export class Runner {
     }
   }
 
-  private tumble(severity: number) {
+  private tumble(time: number, grade: number) {
+    const v = this.velocity
+    const stride = (offset: number) =>
+      stridePose(
+        this.index,
+        (this.stridePhase + offset * paceHz(this.index, this.speed) + 1) % 1,
+        this.speed,
+        this.turn,
+        grade,
+        this.mode === 'jump',
+        time + 4 + offset,
+      )
+    // A caught foot redirects some downhill momentum into forward pitch.
+    // From release until recovery, only the physics solver moves the limbs.
+    const velocity = new Vector3(v.x * 0.88, v.y * 0.81 + 0.48, v.z * 0.84)
+    this.fallLeft = 1.24 + 0.48 * this.random()
+    const pitch = this.speed * (0.49 + 0.21 * Math.cos(4 * Math.PI * this.stridePhase))
+    const spin = new Vector3(
+      -clamp(pitch, 2.2, 7.3),
+      (this.random() - 0.5) * 4,
+      -v.x * 0.55 + (this.random() - 0.5) * 5,
+    )
+    this.body.setEnabled(false)
+    this.ragdoll = new Ragdoll(
+      this.world,
+      this.pos,
+      this.rot,
+      velocity,
+      spin,
+      this.weight,
+      stride(0),
+      stride(-DT),
+      DT,
+    )
+    this.fallPose = this.ragdoll.pose
     this.falls++
     this.balance = 0
     this.mode = 'fall'
     this.sprinting = false
-    this.impact = clamp(severity, 0.4)
-    this.fallLeft = 0.96 + 0.48 * this.random() + 0.45 * severity
-    this.torso.setHalfHeight(tuck.half)
-    this.torso.setRadius(tuck.radius)
-    this.torso.setMass(this.weight - 5)
-    this.torso.setRestitution(0.24)
-    this.torso.setFriction(0.53 * this.grip)
-    this.head.setEnabled(true)
-    this.body.lockRotations(false, true)
-    this.body.setRotation(this.rot, true)
-    this.body.setAngularDamping(0.26)
-    this.body.setLinearDamping(0.36)
-    const v = this.velocity
-    const spin = clamp(this.speed * 0.78, 4.5, 10)
-    // A snagged foot converts downhill momentum into forward rotation.
-    this.body.setAngvel(
-      { x: -spin, y: (this.random() - 0.5) * 5, z: -v.x * 0.65 + (this.random() - 0.5) * 7 },
-      true,
-    )
-    this.body.setLinvel({ x: v.x * 0.88, y: v.y * 0.81 + 0.48, z: v.z * 0.84 }, true)
+    this.impact = 0.62
   }
 
   private roll(brake: boolean, d: number, clearance: number) {
-    this.fallLeft -= DT * (brake ? 1.7 : 1)
-    if (this.finishTime !== null) this.body.setLinearDamping(2.6)
-    if (!this.standing) {
-      if (this.fallLeft > 0 || clearance > 1.0) return
+    if (this.ragdoll) {
+      this.fallLeft -= DT * (brake ? 1.7 : 1)
+      this.ragdoll.prepare(this.grip, this.finishTime !== null)
+      if (this.fallLeft > 0 || clearance > 1.0 || this.airTime > 0.04) return
       const q = this.rot
       if (q.x * q.x + q.z * q.z > 0.32 && this.fallLeft > -0.42) return
-      this.standing = true
       this.recovery = 0
       this.recoveryRotation = orientation(q)
       this.recoveryHeight = clearance
-      this.head.setEnabled(false)
-      this.body.setAngvel(ZERO, true)
-      this.body.lockRotations(true, true)
-      this.body.setRotation(IDENTITY, true)
-      this.body.setAngularDamping(0)
-      this.body.setLinearDamping(0)
-      this.torso.setFriction(0)
-      this.torso.setRestitution(0.02)
-      this.torso.setMass(this.weight)
-      this.torso.setRadius(stand.radius)
+      this.ragdoll.dispose()
+      this.ragdoll = undefined
+      this.body.setEnabled(true)
+      this.body.setLinvel(this.velocity, true)
+      this.lineAngle = 0
     }
-    this.recovery = Math.min(1, this.recovery + DT / 0.3)
+    this.recovery = Math.min(1, this.recovery + DT / 0.48)
     const u = this.recovery * this.recovery * (3 - 2 * this.recovery)
+    this.fallPose!.recovery = u
     const extension = this.recoveryHeight * (1 - u) + 0.91 * u
-    this.torso.setHalfHeight(Math.max(0.05, extension - 0.28))
+    this.torso.setHalfHeight(Math.max(0.01, extension - 0.28))
     const { x, z } = this.pos
-    // As the athlete pushes off the ground, raise the hips and extend
-    // the collision capsule at the same rate.
+    // Grow the upright collision shape in step with the crouch-to-run blend.
     this.body.setTranslation({ x, y: height(x, d) + extension, z }, true)
-    const q = this.recoveryRotation.clone().slerp(new Quaternion(), u)
-    this.rot = { x: q.x, y: q.y, z: q.z, w: q.w }
+    this.rot = this.recoveryRotation.clone().slerp(new Quaternion(), u)
     if (this.recovery >= 1) {
       this.mode = 'run'
-      this.standing = false
+      this.fallPose = undefined
       this.balance = 0.87
       this.torso.setHalfHeight(stand.half)
       this.torso.setMass(this.weight)
@@ -380,7 +387,6 @@ export class Runner {
     const brake = input.forward < 0
     this.impact = Math.max(0, this.impact - DT * 3.6)
     if (this.mode === 'fall') {
-      if (!this.standing) this.torso.setFriction(0.53 * this.grip)
       this.roll(brake, d, clearance)
       return
     }
@@ -416,7 +422,7 @@ export class Runner {
       const regain = brake ? 0.94 : sprint ? 0 : 0.43
       this.balance = clamp(this.balance + DT * (regain - loss))
       if (this.balance <= 0 && speed > 4 && !finished) {
-        this.tumble(0.62)
+        this.tumble(time, grade)
         return
       }
       if (this.jumpBuffer > 0 && this.hopCooldown <= 0 && this.stamina > 0.11 && !finished) {
@@ -470,29 +476,26 @@ export class Runner {
     }
   }
 
-  update(time: number, world: RAPIER.World, turf: RAPIER.Collider) {
+  update(time: number, turf: RAPIER.Collider) {
     if (this.stopped || this.awaitingStart) return
     const previous = -this.pos.z
-    this.pos = this.body.translation()
+    const active = this.ragdoll?.pelvis ?? this.body
+    this.pos = active.translation()
     const d = -this.pos.z,
       x = this.pos.x
-    const v = this.body.linvel()
+    const v = active.linvel()
     const shock = Math.hypot(v.x - this.velocity.x, v.y - this.velocity.y, v.z - this.velocity.z)
     this.velocity = v
     this.speed = magnitude(v)
     if (this.finishTime === null && d >= FINISH) {
       this.finishTime = time - DT * clamp((d - FINISH) / Math.max(0.0001, d - previous))
     }
-    if (this.mode === 'fall' && !this.standing) {
-      this.rot = this.body.rotation()
-      // A rolling athlete can be clear of the slope even with tucked legs.
-      // Only kick up dirt when the torso or head actually contacts the turf.
-      this.airTime += DT
-      const touch = (m: RAPIER.TempContactManifold) => {
-        if (m.numSolverContacts() > 0) this.airTime = 0
-      }
-      world.contactPair(this.torso, turf, touch)
-      if (this.airTime > 0) world.contactPair(this.head, turf, touch)
+    if (this.mode === 'run' || (this.mode === 'fall' && !this.ragdoll)) {
+      this.stridePhase = (this.stridePhase + DT * paceHz(this.index, this.speed)) % 1
+    }
+    if (this.ragdoll) {
+      this.airTime = this.ragdoll.update(turf) ? 0 : this.airTime + DT
+      this.rot = this.ragdoll.rotation
       this.impact = Math.max(this.impact, clamp((shock - 0.75) / 4))
     } else if (this.mode === 'run' && shock > 1.35) {
       this.balance = clamp(this.balance - (shock - 1.35) * 0.23)
@@ -504,10 +507,12 @@ export class Runner {
     if (Math.abs(x) > edge) {
       const side = Math.sign(x)
       this.pos.x = side * edge
-      this.body.setTranslation(this.pos, true)
-      if (v.x * side > 0) {
-        if (v.x * side > 1) this.balance = clamp(this.balance - v.x * side * 0.24)
-        v.x *= -0.45
+      const dvx = v.x * side > 0 ? -1.45 * v.x : 0
+      if (v.x * side > 1) this.balance = clamp(this.balance - v.x * side * 0.24)
+      v.x += dvx
+      if (this.ragdoll) this.ragdoll.deflect(this.pos.x - x, dvx)
+      else {
+        this.body.setTranslation(this.pos, true)
         this.body.setLinvel(v, true)
       }
     }
@@ -547,7 +552,7 @@ export class Race {
     this.world.step()
     this.time = ++this.ticks * DT
     this.cheese.update(this.time)
-    for (const r of this.runners) r.update(this.time, this.world, this.turf)
+    for (const r of this.runners) r.update(this.time, this.turf)
     this.order.sort((a, b) => {
       if (a.finishTime !== null) return b.finishTime !== null ? a.finishTime - b.finishTime : -1
       if (b.finishTime !== null) return 1

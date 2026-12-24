@@ -1,6 +1,9 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
+import { ground } from './hill'
+import type { FallPose } from './ragdoll'
+import { initialPhase, paceHz, sampleStride } from './stride'
 import type { Mode } from './simulation'
 
 type Kit = [number, number, number, number, number, number, number, number]
@@ -151,195 +154,129 @@ function raceKit(atlas: THREE.Texture, wrinkles: THREE.Texture, kit: Kit, style:
   return { material, mud }
 }
 
-const { sin, cos, PI } = Math
-const rad = PI / 180
-// A full stride from lead-foot contact through compression, take-off and recovery.
-// Angles are flexion about the hip, knee and absolute shoe pitch in degrees.
-const thighTrack = [33, 22, 1, -18, -26, -12, 12, 42, 60, 68, 61, 45]
-const kneeTrack = [25, 44, 38, 20, 29, 62, 100, 121, 116, 91, 58, 34]
-const footTrack = [0, 4, 12, 37, 63, 78, 81, 66, 45, 21, 6, -4]
+// Once the ragdoll is released, the shortest rotation back to running can
+// sweep a foot through the hillside. Raise each chain about its root until
+// the contact point clears the local tangent plane, keeping bone lengths.
+const pivot = new THREE.Vector3()
+const point = new THREE.Vector3()
+const axis = new THREE.Vector3()
+const normal = new THREE.Vector3()
+const inverse = new THREE.Quaternion()
+const correction = new THREE.Quaternion()
 
-function phaseValue(track: number[], cycle: number) {
-  const n = track.length
-  const p = cycle * n,
-    i = Math.floor(p),
-    t = p - i
-  const a = track[(i + n - 1) % n],
-    b = track[i % n],
-    c = track[(i + 1) % n],
-    d = track[(i + 2) % n]
-  return (b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)))) * rad
+function clearGround(bones: THREE.Bone[], grade: number) {
+  bones[0].updateWorldMatrix(true, true)
+  pivot.setFromMatrixPosition(bones[0].matrixWorld)
+  const camber = ground(pivot.x - 0.5, -pivot.z) - ground(pivot.x + 0.5, -pivot.z)
+  normal.set(camber, 1, -grade).normalize()
+
+  function lift(root: number, end: number, y: number, z: number, radius: number) {
+    point.set(0, y, z).applyMatrix4(bones[end].matrixWorld)
+    const deficit = radius + normal.y * (ground(point.x, -point.z) - point.y)
+    if (deficit <= 0) return
+    const joint = bones[root]
+    point.sub(pivot.setFromMatrixPosition(joint.matrixWorld))
+    const height = point.dot(normal)
+    axis.crossVectors(point, normal)
+    const angle = Math.atan2(height, axis.length())
+    const target = Math.asin(THREE.MathUtils.clamp((height + deficit) / point.length(), -1, 1))
+    // A limb pointing straight into the slope has no preferred lift axis.
+    if (axis.lengthSq() < 1e-12) axis.set(0, 0, 1).cross(normal)
+    joint.parent!.getWorldQuaternion(inverse).invert()
+    axis.applyQuaternion(inverse).normalize()
+    joint.quaternion.premultiply(correction.setFromAxisAngle(axis, target - angle))
+    joint.updateWorldMatrix(false, true)
+  }
+
+  // A second pass handles a changed slope beneath a rotated heel or toe.
+  for (let pass = 0; pass < 2; pass++) {
+    lift(2, 3, 0.16, 0.048, 0.118) // skull
+    for (const hip of [5, 11]) {
+      lift(hip, hip + 1, 0, 0, 0.08) // knee
+      lift(hip, hip + 2, -0.031, -0.018, 0.06) // heel
+      lift(hip, hip + 2, -0.031, 0.131, 0.06) // toe
+      lift(hip + 3, hip + 4, 0, 0, 0.06) // elbow
+      lift(hip + 3, hip + 5, -0.064, 0.094, 0.06) // palm
+    }
+  }
 }
 
-function animate(mesh: THREE.SkinnedMesh, index: number, mud: { value: number }) {
+function animate(mesh: THREE.SkinnedMesh, suit: THREE.Object3D, index: number, mud: { value: number }) {
   const bones = mesh.skeleton.bones
-  const [pelvis, spine, chest, neck, head] = bones
-  const baseY = pelvis.position.y
+  const [pelvis, , chest, , head] = bones
+  const rest = pelvis.position.clone()
   const seed = index * 2.398
-  const leftLead = index % 3 === 1 ? -1 : 1
-  const stance = sin(seed)
+  const stance = Math.sin(seed)
   const build = kits[index % kits.length][7]
   // Vary shoulder breadth and facial proportions independently of limb length.
-  head.scale.set(1 / Math.sqrt(build), 1 + 0.045 * stance, 1 + 0.055 * cos(seed))
+  const suitScale = suit.scale.clone()
+  head.scale.set(1 / Math.sqrt(build), 1 + 0.045 * stance, 1 + 0.055 * Math.cos(seed))
   chest.scale.set(1 + 0.042 * stance, 1 + 0.058 * stance, 1 - 0.045 * stance)
+  const local = bones.map(() => new THREE.Quaternion())
   let lastMode: Mode = 'idle'
-  const initialPhase = (index * 0.381966) % 1
-  let phase = initialPhase
+  let phase = initialPhase(index)
   let lastTime = -1
-  const goal = new THREE.Quaternion()
-  const euler = new THREE.Euler()
-  let blend = 1
-  function angle(bone: THREE.Bone, x: number, y = 0, z = 0) {
-    goal.setFromEuler(euler.set(x, y, z, 'YXZ'))
-    bone.quaternion.slerp(goal, blend)
-  }
-  return function pose(mode: Mode, time: number, speed: number, turn: number, grade = 0) {
+  let modeStart = 0
+
+  return function pose(
+    mode: Mode,
+    time: number,
+    speed: number,
+    turn: number,
+    grade = 0,
+    fall?: FallPose,
+    stridePhase?: number,
+  ) {
     const dt = time - lastTime
-    blend =
-      lastTime < 0 || dt < 0 || dt > 0.25 || (dt === 0 && lastMode !== mode) ? 1 : 1 - Math.exp(-dt * 38)
-    lastTime = time
-    const running = mode === 'run'
-    const idle = mode === 'idle'
-    const falling = mode === 'fall'
-    const jumping = mode === 'jump'
-    const finished = mode === 'finish'
-    const recovering = finished && index % 4 === 2
-    const glancing = finished && index % 4 === 1
-    if (falling && lastMode !== 'fall') mud.value = Math.min(mud.value + 0.72, 1)
+    const reset = lastTime < 0 || dt < 0 || dt > 0.25 || (dt === 0 && lastMode !== mode)
     if (dt < 0) {
       mud.value = 0
-      phase = initialPhase
+      phase = initialPhase(index)
     }
+    if (mode !== lastMode || dt < 0) {
+      if (mode === 'fall') mud.value = Math.min(mud.value + 0.72, 1)
+      modeStart = time
+    }
+    const transition = THREE.MathUtils.smoothstep(time - modeStart, 0, 0.12)
+    lastTime = time
     lastMode = mode
-    const breathing = sin(time * 3.6 + seed)
-    const incline = Math.atan(grade)
-    const pace = THREE.MathUtils.clamp(speed / 10, 0, 1.1)
-    const stride = 0.47 + 0.53 * pace
-    if (running && dt > 0) phase = (phase + Math.min(dt, 0.25) * (1.06 + pace * 1.12 + 0.04 * cos(seed))) % 1
-    const swing = cos((phase - 0.79) * 2 * PI)
-    const twist = running ? swing * 0.15 : idle ? leftLead * (0.14 + 0.09 * stance) : 0
-    const lean = falling
-      ? 0.64
-      : jumping
-        ? 0.26
-        : idle
-          ? 0.4 + 0.15 * stance + breathing * 0.018
-          : running
-            ? 0.11 + pace * 0.15 - incline * 0.22
-            : recovering
-              ? 0.77 + 0.055 * breathing
-              : 0.074 + 0.046 * breathing + 0.055 * stance
-    angle(pelvis, 0, -twist * 0.55, running ? 0.035 * sin(phase * 2 * PI) : 0)
-    angle(spine, lean * 0.4, twist * 0.7, 0.12 * turn)
-    angle(chest, lean * 0.6, twist * 0.85 + (glancing ? 0.44 * leftLead : 0), 0.075 * turn)
-    angle(neck, falling ? 0.5 : incline * 0.44 - lean * 0.66, 0.05 * sin(seed + time * 2))
-    angle(
-      head,
-      falling ? 0.31 : recovering ? 0.42 : 0.03 + 0.014 * breathing,
-      -turn * 0.26 +
-        (idle || finished ? 0.16 : 0.047) * cos(time * 1.5 + seed) +
-        (glancing ? 0.72 * leftLead : 0),
-    )
-    let supported = 0
-    for (let j = 0; j < 2; j++) {
-      const sign = j ? -1 : 1
-      const lead = sign * leftLead > 0
-      const base = 5 + j * 6
-      const thigh = bones[base],
-        shin = bones[base + 1],
-        shoe = bones[base + 2]
-      const arm = bones[base + 3],
-        forearm = bones[base + 4],
-        hand = bones[base + 5]
-      const cycle = phase + j * 0.5
-      const wave = sin(11 * time + seed + 4 * j)
-      let hip = 0,
-        knee = 0.11,
-        pitch = 0,
-        reach = 0.04,
-        elbow = 0.4,
-        spread = 0.13,
-        legSpread = 0.04
-      if (idle) {
-        hip = (lead ? 0.59 : -0.02) - incline * 0.38 + 0.067 * stance
-        knee = (lead ? 0.63 : 0.89 + incline * 0.77) + 0.13 * stance
-        pitch = lead ? 0.045 + incline : 0.69 + incline
-        reach = (lead ? -0.56 : 0.35) + 0.24 * stance + 0.085 * sin(time * 2.25 + seed)
-        elbow = (lead ? 1.36 : 1.65) - 0.21 * cos(seed)
-        spread = 0.31 + 0.063 * cos(seed + time) + 0.115 * sin(seed * 2)
-        legSpread = 0.055 + 0.056 * cos(seed * 2)
-      } else if (running) {
-        hip = phaseValue(thighTrack, cycle) * stride + 0.16 * incline
-        knee = phaseValue(kneeTrack, cycle) * stride
-        pitch = phaseValue(footTrack, cycle) * stride + incline * 0.54
-        reach = -0.22 - 0.68 * swing * stride * sign
-        elbow = 1.5 - 0.22 * swing * sign
-        spread = 0.22 + 0.25 * incline - 0.11 * turn * sign + 0.03 * wave
-        legSpread = -0.055
-      } else if (jumping) {
-        hip = lead ? 1.38 : 0.23
-        knee = lead ? 1.37 : 1.58
-        pitch = lead ? 0.12 : 0.96
-        reach = lead ? -0.74 : 0.57
-        elbow = 0.86
-        spread = 1.02 + 0.2 * wave
-      } else if (falling) {
-        hip = 1.53 + 0.35 * wave
-        knee = 1.92 + 0.35 * cos(10 * time + seed + j)
-        pitch = 0.54
-        reach = 0.69 + 0.41 * wave
-        elbow = 1.52 + 0.33 * cos(time * 9 + seed + 3 * j)
-        spread = 0.33 + 0.36 * wave
-        legSpread = 0.17
-      } else {
-        // Catch a breath, look back for the pack, or wave to the crowd.
-        hip = (recovering ? 0.38 : 0.16) + 0.115 * sign * leftLead
-        knee = recovering ? 0.6 : 0.21
-        legSpread = 0.055 + 0.07 * stance
-        reach = recovering ? 0.34 : -0.22 + 0.11 * stance + 0.046 * breathing
-        elbow = recovering ? 0.25 : 0.42 + 0.11 * cos(seed)
-        spread = recovering ? 0.09 : 0.18 + 0.047 * cos(seed)
-        if (index % 4 === 3 && lead) {
-          spread = 2.48 + 0.21 * sin(5 * time + seed)
-          elbow = 0.44 + 0.16 * breathing
-          reach = 0.16
-        }
+    if (stridePhase !== undefined) phase = stridePhase
+    else if (mode === 'run' && dt > 0) phase = (phase + Math.min(dt, 0.25) * paceHz(index, speed)) % 1
+
+    if (mode === 'fall') {
+      if (!fall) return
+      const weight = fall.recovery
+      // Ease out nonuniform scaling that would shear rotating limbs away
+      // from their colliders. Preserve individual chest and head shapes.
+      suit.scale.setScalar(1).lerp(suitScale, 1 - transition * (1 - weight))
+      // The outer group carries the dynamic pelvis transform. Never filter
+      // the physics frame a second time or apply the running hip offset to it.
+      pelvis.position.set(0, 0.9, 0)
+      if (!weight) {
+        for (let i = 0; i < bones.length; i++) bones[i].quaternion.copy(fall.local[i])
+        return
       }
-      if (running || idle || finished) {
-        // Project the ankle above the local tangent plane, accounting for
-        // either end of the shoe touching first. A two-link solve lets the
-        // uphill knee bend without raising the whole pelvis over the bank.
-        const ankleZ = 0.424 * sin(hip) - 0.437 * sin(knee - hip)
-        const ankleY = 0.424 * cos(hip) + 0.437 * cos(knee - hip)
-        const toe = sin(pitch) - grade * cos(pitch)
-        const sole = 0.088 * (cos(pitch) + grade * sin(pitch)) + Math.max(0.184 * toe, -0.071 * toe)
-        const support = ankleY - grade * ankleZ + sole
-        const limit = finished ? 0.943 : idle ? 0.917 : 0.902
-        if (support > limit) {
-          const y = Math.max(0.12, limit + grade * ankleZ - sole)
-          const k = (ankleZ * ankleZ + y * y - 0.424 ** 2 - 0.437 ** 2) / (2 * 0.424 * 0.437)
-          knee = Math.acos(THREE.MathUtils.clamp(k, -1, 1))
-          hip = Math.atan2(ankleZ, y) + Math.atan2(0.437 * sin(knee), 0.424 + 0.437 * cos(knee))
-        }
-        supported = Math.max(supported, Math.min(limit, support))
+      const crouch = 1 - THREE.MathUtils.smoothstep(weight, 0.46, 1)
+      const y = sampleStride(local, 'run', index, phase, speed, turn, grade, time, crouch) ?? rest.y
+      // Start from the last corrected pose to stay on the same side of a
+      // planted foot while the hips roll over it, then match stride exactly.
+      const follow = reset ? 1 : 1 - Math.exp(-dt * 18) * (1 - THREE.MathUtils.smoothstep(weight, 0.7, 1))
+      for (let i = 0; i < bones.length; i++) {
+        local[i].slerp(fall.local[i], 1 - weight)
+        bones[i].quaternion.slerp(local[i], follow)
       }
-      // The source rig is in an A pose, with slightly bent knees and elbows.
-      angle(thigh, -hip + 0.082, -0.04 * sign, (legSpread - 0.101) * sign)
-      angle(shin, knee - 0.109)
-      angle(shoe, pitch + hip - knee + 0.027)
-      angle(arm, -reach, -0.21 * sign, (spread - 0.718) * sign)
-      angle(forearm, -(elbow - 0.81) * 0.75, -(elbow - 0.81) * sign * 0.65, -sign * 0.025)
-      angle(hand, -0.12, -0.33 * sign, 0.08 * sign)
+      pelvis.position.lerp(rest, weight)
+      pelvis.position.y = THREE.MathUtils.lerp(0.9, y, weight)
+      if (weight < 1) clearGround(bones, grade)
+      return
     }
-    const bob = 0.036 * (1 - cos((phase - 0.103) * 4 * PI))
-    const target = falling
-      ? 0.87
-      : jumping
-        ? baseY
-        : running
-          ? THREE.MathUtils.clamp(supported + bob, 0.85, 0.981)
-          : THREE.MathUtils.clamp(supported, 0.8, 0.943)
-    pelvis.position.y += blend * (target - pelvis.position.y)
+    suit.scale.copy(suitScale)
+    // Blend only at motion changes. Continuing to filter each stride would
+    // leave the visible knee behind its physics pose when the runner trips.
+    const blend = reset ? 1 : 1 - (1 - transition) * Math.exp(-dt * 38)
+    const y = sampleStride(local, mode, index, phase, speed, turn, grade, time) ?? rest.y
+    for (let i = 0; i < bones.length; i++) bones[i].quaternion.slerp(local[i], blend)
+    pelvis.position.set(rest.x, THREE.MathUtils.lerp(pelvis.position.y, y, blend), rest.z)
   }
 }
 
@@ -378,7 +315,7 @@ export async function loadRacers() {
     mesh.material = material
     mesh.castShadow = mesh.receiveShadow = true
     mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.36)
-    const pose = animate(mesh, index, mud)
+    const pose = animate(mesh, suit, index, mud)
     pose('idle', 0, 0, 0)
     return { root, pose }
   }
