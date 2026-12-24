@@ -20,6 +20,11 @@ const lines = {
   finish: '[upbeat sports commentator] And twenty-seven makes it home! What a race!',
 }
 const effects = {
+  chant: [
+    2.6,
+    false,
+    'A large crowd of British men and women outdoors emphatically shouting in unison: "CHEESE! CHEESE! CHEESE!" Exactly three clearly articulated shouts of the word cheese, evenly spaced, rising excitement, Gloucestershire English accents. Close field recording, voices only, no music.',
+  ],
   crowd: [
     9,
     true,

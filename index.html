@@ -20,6 +20,9 @@
       <symbol id="full" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
       <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
       <symbol id="gamepad" viewBox="0 0 24 24"><path d="M8 6h8q4-1 5 5l1 6q-.2 5-6-1H8q-6 6-6 1l1-6q1-6 5-5Z"/><path d="M6 11h4m-2-2v4m7-1h.1m2.8-2H18"/></symbol>
+      <symbol id="people" viewBox="0 0 24 24"><circle cx="9" cy="7" r="3.6"/><path d="M2 21v-2.5A5.5 5.5 0 0 1 7.5 13h3a5.5 5.5 0 0 1 5.5 5.5V21zm14-17a3.5 3.5 0 0 1 0 7m2 2a5.5 5.5 0 0 1 4 5.5V21h-2"/></symbol>
+      <symbol id="cup" viewBox="0 0 24 24"><path d="M6 3h12v5q0 7-6 7T6 8zm0 2H2q0 7 5 7m11-7h4q0 7-5 7m-5 3v4m-5 2h10"/></symbol>
+      <symbol id="plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol>
       <symbol id="timer" viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M12 10v4l2 1m-4-13h4m-2 0v4m6 2 2-2"/></symbol>
       <symbol id="arrow" viewBox="0 0 24 24"><path d="m5 4 7 8-7 8m8-16 7 8-7 8" stroke-width="3.3"/></symbol>
       <symbol id="cross" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
@@ -33,18 +36,25 @@
       <h1>Cooper’s Hill<span>Cheese Rolling</span></h1>
       <svg class="streak" viewBox="0 0 560 32" aria-hidden="true"><path d="M5 14 49 9 20 9Q127 0 419 6L380 8 544 13l-69 1 85 4-150-2 28 2q-206-7-381 4l-57 6 17-6-10-1 13-3-19-1Z"/><path d="m14 29 206-14-23 4-130 7 12-3zM423 12l111 9-78-3z"/></svg>
       <div class="actions">
-        <button class="primary" id="start"><span>Start race</span><svg><use href="#arrow"/></svg></button>
-        <button id="controls" class="secondary"><svg><use href="#gamepad"/></svg>Controls</button>
+        <button class="primary" id="start"><span>Solo race</span><svg><use href="#arrow"/></svg></button>
+        <button id="multiplayer" class="secondary"><svg><use href="#people"/></svg>Multiplayer</button>
       </div>
       <p id="loading" aria-live="polite"></p>
     </div>
     <div class="baseline">
-      <div class="best"><svg><use href="#timer"/></svg> Personal best <strong id="record">—</strong></div>
-      <button class="text" id="course"><svg><use href="#hill"/></svg>The course</button>
+      <button id="records" class="best text">
+        <svg><use href="#cup"/></svg>Players &amp; records
+        <span class="bestDetail"><span id="soloPlayer">Guest</span><strong id="record">—</strong></span>
+      </button>
+      <div class="links">
+        <button id="controls" class="text"><svg><use href="#gamepad"/></svg>Controls</button>
+        <button class="text" id="course"><svg><use href="#hill"/></svg>The course</button>
+      </div>
     </div>
   </main>
   <section id="hud" hidden>
     <div class="place"><span id="position">16</span><span id="ordinal">th</span><small id="field"> / 16</small></div>
+    <div id="turnInfo" hidden><b id="turnName"></b><span id="turnCount"></span><span id="targetTime"></span></div>
     <div class="track"><div id="progress"></div><div id="wheel-progress"></div><div class="checks"></div></div>
     <div id="time">00.00</div>
     <div class="gauges">
@@ -65,6 +75,30 @@
   <dialog id="modal" aria-labelledby="heading">
     <button class="icon" id="close" aria-label="Close"><svg><use href="#cross"/></svg></button>
     <div class="eyebrow" id="label">Cooper’s Hill</div><h2 id="heading"></h2>
+    <datalist id="savedNames"></datalist>
+    <section id="setup" hidden>
+      <p>One run each on the same hill. Pass the controls between turns. Fastest time wins.</p>
+      <form id="setupForm">
+        <div class="cols"><span>Running order</span><span>Personal best</span></div>
+        <div id="lineup" class="scroll"></div>
+        <button id="addPlayer" class="text" type="button"><svg><use href="#plus"/></svg>Add player</button>
+        <p id="setupError" class="problem" role="alert"></p>
+        <button id="startMatch" class="primary">Start match<svg><use href="#arrow"/></svg></button>
+      </form>
+      <p class="credit storageNote">Names and best times are saved in this browser.</p>
+    </section>
+    <section id="profiles" hidden>
+      <p>Choose a player for solo races. Your best time counts across both modes.</p>
+      <form id="soloForm">
+        <input id="soloName" placeholder="Enter a name" aria-label="Solo player name" maxlength="20" list="savedNames" autocomplete="off" spellcheck="false">
+        <button class="primary" id="useName">Use name</button>
+      </form>
+      <p id="nameError" class="problem" role="alert"></p>
+      <div class="cols"><span>Players</span><span>Personal best</span></div>
+      <div id="bests" class="scroll"></div>
+      <button id="guest" class="option">Play as guest<strong id="guestBest"></strong></button>
+      <p class="credit storageNote">Names and best times are saved in this browser.</p>
+    </section>
     <section id="help" hidden>
       <p>You're <b>27 in red</b>. Be first across the line to win the cheese. Ease off the sprint before you lose your balance.</p>
       <table>
@@ -108,9 +142,21 @@
       <p id="outcome"></p>
       <div class="stats"><span><b id="raceTime"></b>Time</span><span><b id="peak"></b>Top km/h</span><span><b id="tumbles"></b><span id="fallName">Falls</span></span></div>
       <p id="winner"></p>
-      <button class="primary" id="again">Race again<svg><use href="#arrow"/></svg></button>
-      <button class="secondary" id="watch">Watch replay</button>
-      <button class="text" data-home>Main menu</button>
+      <div id="round" hidden>
+        <div class="scroll">
+          <table id="standings" aria-label="Match standings">
+            <thead><tr><th>#</th><th>Player</th><th>This run</th><th>Best</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div id="pass"><span>Next up</span><b id="upNext"></b></div>
+      </div>
+      <p id="saveWarning" class="problem" role="alert"></p>
+      <button class="primary" id="again"><span>Race again</span><svg><use href="#arrow"/></svg></button>
+      <div class="resultLinks">
+        <button class="secondary" id="watch">Watch replay</button>
+        <button class="text" data-home>Main menu</button>
+      </div>
     </section>
   </dialog>
   <div id="error" role="alert" hidden></div>

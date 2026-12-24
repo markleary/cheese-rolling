@@ -6,6 +6,14 @@ Race 15 computer-controlled runners down Cooper’s Hill in Gloucestershire. You
 
 ![The chase camera above Cooper’s Hill](docs/race.jpg)
 
+### Play on the same device
+
+Choose **Multiplayer**, enter two or more different names in running order, and select **Start match**. Each person races the same cheese release and starting field against 15 computer runners. Pass the controls after the finish and let the next player select **Start next turn**. The first runner sets the time to beat. Every turn counts once, including after a replay.
+
+The fastest time in this match wins. Ties to the hundredth share a place. **Rematch** keeps the running order and generates a new race for the group. A controller can start a match using the default names. Use the keyboard to edit them.
+
+**Players & records** lets you choose a name for solo racing and see everyone's personal bests. Solo and multiplayer runs count toward the same named record. The original guest record stays separate. Names, times, the last lineup and settings are stored in this browser on this site. Reloading ends a match in progress. With storage disabled, records last only until you leave the page.
+
 ### Controls
 
 | Action | Keyboard | Mouse | Standard controller |
@@ -21,7 +29,7 @@ Race 15 computer-controlled runners down Cooper’s Hill in Gloucestershire. You
 
 Use short bursts of speed. Keep an eye on the balance bar, especially when turning or landing on the steep middle section. Mud cuts traction. Ease off before the bar runs out. If you fall, braking helps you stand sooner.
 
-The game stores settings and your best time in this browser. A replay rebuilds your last heat from its random seed and recorded inputs at a slower speed, with a wheel camera, sideline cameras, a close tracking shot during tumbles and a finish view. Replays are silent and available for heats under two minutes. Use Settings to lower the graphics cost or disable camera shake. A browser may require a click or keypress before it allows sound.
+A replay rebuilds your last heat from its random seed and recorded inputs at a slower speed, with a wheel camera, sideline cameras, a close tracking shot during tumbles and a finish view. Replays are silent and available for heats under two minutes. Use Settings to lower the graphics cost or disable camera shake. A browser may require a click or keypress before it allows sound.
 
 ### Course and race research
 
@@ -57,13 +65,14 @@ npm run build
 npx playwright install chromium
 npm run test:rig
 npm run playtest -- http://127.0.0.1:5197/
+npm run test:multiplayer -- http://127.0.0.1:5197/
 ```
 
-The browser test saves images in `.artifacts/playtest/`. For a locally installed Chromium, set `CHROME_PATH` for the playtest and `CHROMIUM_PATH` for the rig check. Use `METAL=1` on a compatible Mac to exercise GPU rendering. The production build uses relative URLs. GitHub Actions runs the simulation suite and builds on pull requests, then deploys the contents of `dist/` on pushes to main.
+The browser tests save images in `.artifacts/playtest/` and `.artifacts/multiplayer-check/`. For a locally installed Chromium, set `CHROME_PATH` for the playtest and `CHROMIUM_PATH` for the rig check. Use `METAL=1` on a compatible Mac to exercise GPU rendering. The production build uses relative URLs. GitHub Actions runs the match and simulation suites and builds on pull requests, then deploys the contents of `dist/` on pushes to main.
 
 ### Assets and audio
 
 - [MakeHuman rig, clothing, textures and rebuild instructions](public/racers/CREDITS.md) under CC0.
 - Poly Haven’s [Leafy Grass](https://polyhaven.com/a/leafy_grass), [Brown Mud 02](https://polyhaven.com/a/brown_mud_02) and [Spaichingen Hill](https://polyhaven.com/a/spaichingen_hill) under CC0. The latter supplies lighting and the surrounding sky. Original generated assets supply the cover, spectator strip, beech and distant valley.
 - Three.js, Rapier, Anton, Barlow and Barlow Condensed licences are in [public/licenses](public/licenses).
-- ElevenLabs generated 11 spoken clips with Eldrin (Crisp British Baritone) and eight effects. Only the pre-rendered MP3s are needed for play. The optional `npm run audio:generate` script uses FFmpeg, FFprobe and a local `ELEVENLABS_API_KEY` in `.env`. It skips existing files and can spend credits for missing clips. The site and deployment workflow require no API credentials.
+- ElevenLabs generated 11 spoken clips with Eldrin (Crisp British Baritone) and nine effects, including the three-shout “Cheese!” chant before the starter’s first call. Only the pre-rendered MP3s are needed for play. The optional `npm run audio:generate` script uses FFmpeg, FFprobe and a local `ELEVENLABS_API_KEY` in `.env`. It skips existing files and can spend credits for missing clips. The site and deployment workflow require no API credentials.

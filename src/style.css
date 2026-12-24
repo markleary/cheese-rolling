@@ -632,3 +632,394 @@ thead,
     transition: none !important;
   }
 }
+
+/* The local field uses the same timing-board colours as the race HUD. */
+.links,
+.bestDetail,
+#turnInfo,
+#soloForm,
+.cols,
+#pass {
+  display: flex;
+  align-items: center;
+}
+.links {
+  gap: clamp(20px, 3vw, 60px);
+}
+.bestDetail {
+  gap: 0.65em;
+  border-left: 1px solid #fff6;
+  padding-left: 1.2em;
+  margin-left: 0.35em;
+}
+#soloPlayer {
+  max-width: 19vw;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#turnInfo {
+  position: absolute;
+  top: calc(4% + clamp(47px, 6.3vw, 89px));
+  left: 3.3%;
+  align-items: flex-start;
+  flex-direction: column;
+  text-transform: uppercase;
+  font: 700 clamp(15px, 1.25vw, 21px)/1.35 var(--type);
+  letter-spacing: 0.05em;
+  padding: 6px 13px 7px;
+  border-left: 3px solid var(--gold);
+  border-radius: 3px;
+  background: linear-gradient(95deg, #101a17df, #0e150fa0);
+}
+#turnName {
+  color: var(--gold);
+  font-size: 1.14em;
+  max-width: 25vw;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+#targetTime {
+  font-variant-numeric: tabular-nums;
+}
+dialog[data-panel='profiles'],
+dialog[data-panel='setup'],
+dialog[data-panel='results']:has(#round:not([hidden])) {
+  width: min(525px, 94vw);
+}
+dialog[data-panel='profiles'] h2,
+dialog[data-panel='setup'] h2,
+dialog:has(#round:not([hidden])) h2 {
+  font-size: clamp(32px, min(5.85vh, 8.3vw), 47px);
+  overflow-wrap: anywhere;
+  padding: 0.05em 0;
+  margin-bottom: 12px;
+}
+.eyebrow {
+  overflow-wrap: anywhere;
+  padding-right: 32px;
+}
+#setup input,
+#soloName {
+  font:
+    700 18px 'Barlow',
+    sans-serif;
+  color: var(--white);
+  background: #090e0bc7;
+  border: 1px solid #ffffff47;
+  border-radius: 4px;
+  padding: 0 12px;
+  height: 46px;
+  user-select: text;
+  width: 100%;
+  min-width: 0;
+}
+#setup input::placeholder,
+#soloName::placeholder {
+  color: #c6cbbf9c;
+}
+#setup input:focus,
+#soloName:focus {
+  border-color: var(--gold);
+  outline: 1px solid var(--gold);
+}
+#setup input[aria-invalid] {
+  border-color: #ff926d;
+  outline-color: #ff926d;
+}
+.cols {
+  margin: 20px 0 7px;
+  justify-content: space-between;
+  color: #d0d8cd;
+  font: 700 14px var(--type);
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+}
+.scroll {
+  max-height: clamp(132px, 32vh, 330px);
+  overflow-y: auto;
+  scrollbar-color: #87917f #0c110d;
+  padding: 3px;
+  margin: 0 -3px;
+}
+.entrant {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 75px;
+  align-items: center;
+  gap: 10px;
+  font: 400 21px var(--display);
+  color: var(--gold);
+}
+.entrant + .entrant {
+  margin-top: 10px;
+}
+.entrant:has(.removePlayer:not([hidden])) {
+  grid-template-columns: 28px minmax(0, 1fr) 75px 28px;
+}
+.entrant strong {
+  text-align: right;
+  color: var(--white);
+  font: 700 18px var(--type);
+  letter-spacing: 0.035em;
+}
+.removePlayer {
+  color: #f5f9ebbb;
+  height: 36px;
+}
+.removePlayer:hover {
+  color: #ff977b;
+}
+#addPlayer {
+  margin: 15px 0 10px;
+  color: var(--gold);
+  gap: 0.5em;
+}
+#addPlayer svg {
+  width: 1.2em;
+  height: 1.2em;
+}
+.problem {
+  color: #ffb496;
+  font-weight: 700;
+  margin: 12px 0 3px;
+}
+.problem:empty {
+  display: none;
+}
+.storageNote {
+  text-align: center;
+  margin: 16px 0 0;
+}
+#soloForm {
+  gap: 10px;
+}
+#soloForm .primary {
+  font-size: 17px;
+  margin: 0 0 3px;
+  height: 43px;
+  width: auto;
+  padding: 0 20px;
+}
+#bests:has(button) {
+  max-height: 32vh;
+}
+#bests:empty {
+  display: none;
+}
+#bests {
+  color: #ced5ca;
+  font-size: 15px;
+}
+#bests .option {
+  padding: 12px 5px;
+  color: var(--white);
+  overflow-wrap: anywhere;
+}
+#bests .option span {
+  min-width: 0;
+  text-align: left;
+}
+#bests .option strong {
+  white-space: nowrap;
+}
+#bests .option:focus-visible {
+  outline-offset: -2px;
+}
+#guest {
+  border: 0;
+  color: #d2dbce;
+  padding: 13px 5px 0;
+}
+#standings {
+  font-variant-numeric: tabular-nums;
+}
+#standings th,
+#standings td {
+  padding: 8px 6px;
+  text-align: right;
+  white-space: nowrap;
+}
+#standings th {
+  position: sticky;
+  top: 0;
+  background: #172119;
+  font: 700 15px var(--type);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #ccd8ca;
+}
+#standings :is(th, td):nth-child(-n + 2) {
+  text-align: left;
+}
+#standings :is(th, td):first-child {
+  width: 8%;
+}
+#standings td.name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+#standings .score {
+  font-weight: 700;
+}
+#standings .leader {
+  color: var(--gold);
+  background: #ffc02912;
+}
+#standings .latest .name {
+  font-weight: 700;
+}
+#round {
+  margin: 15px 0 3px;
+}
+#round .scroll {
+  max-height: clamp(130px, 22vh, 246px);
+}
+#pass {
+  margin-top: 14px;
+  gap: 14px;
+  justify-content: space-between;
+  font: 700 17px var(--type);
+  text-transform: uppercase;
+  letter-spacing: 0.065em;
+}
+#pass span {
+  flex: none;
+}
+#pass b {
+  font-size: 22px;
+  color: var(--gold);
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+#results:has(#round:not([hidden])) .stats {
+  padding: 12px 0;
+}
+#results:has(#round:not([hidden])) .stats b {
+  font-size: 25px;
+}
+#results:has(#round:not([hidden])) .resultLinks {
+  display: flex;
+  justify-content: space-around;
+  gap: 12px;
+  margin: 18px 0 0;
+}
+#results:has(#round:not([hidden])) .resultLinks button {
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  width: auto;
+  height: auto;
+  font: 700 16px var(--type);
+  letter-spacing: 0.08em;
+}
+#results:has(#round:not([hidden])) .resultLinks button:hover {
+  color: var(--gold);
+}
+#outcome {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 740px) {
+  .baseline {
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+  .baseline .links {
+    width: 100%;
+    justify-content: space-between;
+  }
+  #records {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .bestDetail {
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+  }
+  #soloPlayer {
+    max-width: 24vw;
+  }
+  #turnInfo {
+    font-size: 13px;
+  }
+}
+@media (max-aspect-ratio: 1/1) {
+  .poster {
+    top: 51%;
+    max-width: 90vw;
+  }
+  .actions .primary,
+  .actions .secondary {
+    padding: 0 0.85em;
+    gap: 0.5em;
+  }
+  #turnInfo {
+    top: 3%;
+    left: 32%;
+    max-width: 35vw;
+  }
+}
+@media (max-width: 430px) {
+  .entrant,
+  .entrant:has(.removePlayer:not([hidden])) {
+    gap: 6px;
+  }
+  #soloForm .primary {
+    padding: 0 10px;
+  }
+  #standings th,
+  #standings td {
+    padding: 8px 3px;
+    font-size: 14px;
+  }
+  #profiles .option {
+    font-size: 18px;
+  }
+}
+@media (max-height: 660px) {
+  .scroll,
+  #round .scroll {
+    max-height: 140px;
+  }
+  dialog[data-panel='results'] {
+    padding: 15px 22px;
+  }
+  #outcome {
+    margin: 9px 0;
+  }
+  #round {
+    margin: 9px 0 0;
+  }
+}
+
+#results.final {
+  display: flex;
+  flex-direction: column;
+}
+#results.final #round {
+  order: -1;
+  margin-top: 0;
+}
+#results.final #outcome {
+  margin: 18px 0 10px;
+}
+#results.final .stats {
+  border-bottom: 0;
+  padding-bottom: 4px;
+}
+#lineup {
+  max-height: 222px;
+}
+@media (max-height: 720px) {
+  #lineup {
+    max-height: 166px;
+  }
+}
+@media (max-height: 550px) {
+  #lineup {
+    max-height: 110px;
+  }
+}

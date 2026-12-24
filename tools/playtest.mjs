@@ -86,7 +86,9 @@ try {
   await shot('release')
   await page.keyboard.down('w')
   await page.keyboard.down('Shift')
-  await wait(2)
+  await wait(1.25)
+  await shot('chant')
+  await wait(2.625)
   await shot('steady')
   await wait(2)
   await shot('start')
@@ -139,7 +141,7 @@ try {
   await page.evaluate(() => {
     window.pad.axes[1] = -1
   })
-  await wait(5)
+  await wait(6.875)
   await pad(9, true)
   await tick(40)
   assert.equal(await page.locator('#heading').innerText(), 'PAUSED')
@@ -156,6 +158,31 @@ try {
   await pad(0, true)
   await wait(0.25)
   assert.notEqual(await stamina(), 'scaleX(1)', 'new A press should jump')
+  // A fresh controller-only group can start with editable default names.
+  await pad(0, false)
+  await page.evaluate(() => {
+    window.pad.axes[1] = 0
+  })
+  await tick(40)
+  const press = async (button) => {
+    await pad(button, true)
+    await tick(40)
+    await pad(button, false)
+    await tick(40)
+  }
+  await press(9)
+  await page.locator('#paused [data-home]').click({ force: true })
+  await press(13)
+  await press(13)
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'multiplayer')
+  await press(0)
+  assert.deepEqual(await page.locator('#lineup input').evaluateAll((fields) => fields.map((f) => f.value)), [
+    'Player 1',
+    'Player 2',
+  ])
+  await press(0)
+  await page.waitForSelector('[data-screen=race]', { state: 'attached' })
+  assert.equal(await page.locator('#turnName').textContent(), 'Player 1')
   assert.deepEqual(errors, [])
   console.log('PASS', address)
 } finally {

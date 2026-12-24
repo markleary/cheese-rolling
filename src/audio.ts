@@ -1,7 +1,9 @@
 // Only local, pre-rendered ElevenLabs clips are played. The offline generator
 // and its key never ship to the browser.
+export const introSeconds = 5.8
 const startCalls = ['ready', 'steady', 'cheese', 'go'] as const
 const clips = [
+  'chant',
   ...startCalls,
   'crowd',
   'breeze',
@@ -34,6 +36,7 @@ type Frame = {
 }
 
 export class RaceAudio {
+  private chantReady?: Promise<void>
   private context?: AudioContext
   private master?: GainNode
   private readonly buffers = new Map<Clip, AudioBuffer>()
@@ -66,7 +69,7 @@ export class RaceAudio {
       limiter.ratio.value = 8
       this.master.connect(limiter).connect(ctx.destination)
       for (const name of clips) {
-        void fetch('audio/' + name + '.mp3')
+        const decoded = fetch('audio/' + name + '.mp3')
           .then((response) => response.arrayBuffer())
           .then((bytes) => ctx.decodeAudioData(bytes))
           .then((buffer) => {
@@ -74,9 +77,19 @@ export class RaceAudio {
             if (name === 'welcome' && this.introPending && !this.muted) this.speak('welcome')
           })
           .catch(() => console.warn('Could not load race audio', name))
+        if (name === 'chant') this.chantReady = decoded
       }
     }
     if (!this.paused && this.context.state !== 'running') void this.context.resume()
+  }
+
+  async prepareStart() {
+    this.unlock()
+    // Give a cold browser time to decode the first cue. A slow or missing
+    // audio resource must never keep the race from starting.
+    if (!this.muted && this.chantReady && !this.buffers.has('chant')) {
+      await Promise.race([this.chantReady, new Promise((resolve) => setTimeout(resolve, 1500))])
+    }
   }
 
   setMuted(muted: boolean) {
@@ -192,7 +205,7 @@ export class RaceAudio {
       return
     }
 
-    const cue = startCalls[Math.floor(time + 3)]
+    const cue = time >= -5.6 && time < -5.35 ? 'chant' : startCalls[Math.floor(time + 3)]
     if (cue && !this.called.has(cue) && this.buffers.has(cue)) this.speak(cue)
     this.ambient('crowd', time < 0 ? 0.12 : 0.25)
     this.ambient('breeze', 0.035 + Math.min(0.14, speed * 0.01), 0.9 + Math.min(speed, 18) * 0.019)

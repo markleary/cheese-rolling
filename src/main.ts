@@ -1,41 +1,41 @@
 import { Race, type Input } from './simulation'
-import { RaceAudio } from './audio'
+import { RaceAudio, introSeconds } from './audio'
+import { Match, read, save, timeText } from './match'
+import {
+  homeRecord,
+  matchResults,
+  playerForms,
+  saveTime,
+  setupPlayers,
+  showPlayers,
+  turnInfo,
+} from './players'
 import { FINISH, ground } from './hill'
 import { createView } from './view'
 
 type Screen = 'home' | 'race' | 'results' | 'replay'
-type Panel = 'guide' | 'help' | 'options' | 'paused' | 'results'
+type Panel = 'setup' | 'profiles' | 'guide' | 'help' | 'options' | 'paused' | 'results'
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const canvas = el<HTMLCanvasElement>('world'),
   dialog = el<HTMLDialogElement>('modal')
 const btn = (id: string) => el<HTMLButtonElement>(id)
 const audio = new RaceAudio()
-const save = (key: string, value: unknown) => {
-  try {
-    localStorage.setItem('coopers-hill.' + key, JSON.stringify(value))
-  } catch {}
-}
-function read<T>(key: string, otherwise: T): T {
-  try {
-    return JSON.parse(localStorage.getItem('coopers-hill.' + key) ?? 'null') ?? otherwise
-  } catch {
-    return otherwise
-  }
-}
 const options = read('settings', {
   low: false,
   shake: !matchMedia('(prefers-reduced-motion: reduce)').matches,
   wide: false,
   mute: false,
 })
-let best = read<number>('best', 0),
+const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]
+let match: Match | undefined,
+  runner = '',
   screen: Screen = 'home',
   panel: Panel | null = null
 let view: Awaited<ReturnType<typeof createView>>, race: Race
 let loading = false,
   ready = false,
   seed = 0,
-  t = -4,
+  t = -introSeconds,
   peak = 0,
   accum = 0,
   stamp = performance.now(),
@@ -49,7 +49,6 @@ let mouse = 0,
   steering = 0,
   gamepad = false
 const ordinal = (n: number) => ['th', 'st', 'nd', 'rd'][n] ?? 'th'
-const timeText = (n: number) => n.toFixed(2).padStart(5, '0')
 const frac = (n: number) => Math.max(0, Math.min(1, n))
 function clear() {
   keys.clear()
@@ -80,18 +79,22 @@ function setScreen(value: Screen) {
   el('home').hidden = screen !== 'home'
   el('hud').hidden = btn('pauseGame').hidden = screen !== 'race'
   el('cinema').hidden = screen !== 'replay'
-  el('record').textContent = best > 0 ? timeText(best) + ' s' : '—'
+  if (screen === 'home') homeRecord()
   btn('mute').hidden = screen === 'replay'
   clear()
 }
 function show(name: Panel) {
   clear()
   panel = name
+  dialog.dataset.panel = name
+  dialog.scrollTop = 0
   if (screen === 'race') audio.pause(true)
   el('close').hidden = name === 'results'
   for (const section of dialog.querySelectorAll('section')) section.hidden = section.id !== name
   el('label').textContent = name === 'results' ? 'Race results  /  No. 27' : 'Cooper’s Hill'
   el('heading').textContent = {
+    setup: 'Multiplayer',
+    profiles: 'Players & records',
     help: 'Controls',
     guide: 'The course',
     options: 'Settings',
@@ -99,7 +102,14 @@ function show(name: Panel) {
     results: 'Finish',
   }[name]
   if (!dialog.open) dialog.showModal()
-  dialog.querySelector<HTMLButtonElement>('section:not([hidden]) button')?.focus({ preventScroll: true })
+  if (name === 'setup') {
+    el('label').textContent = 'Same device  /  Time trial'
+    setupPlayers(gamepad)
+  } else if (name === 'profiles') {
+    el('label').textContent = 'Solo runner  /  Local times'
+    showPlayers()
+  } else
+    dialog.querySelector<HTMLButtonElement>('section:not([hidden]) button')?.focus({ preventScroll: true })
 }
 function close() {
   panel = null
@@ -109,6 +119,7 @@ function close() {
   clear()
 }
 function back() {
+  if (loading) return
   if (screen === 'results') {
     home()
     return
@@ -121,6 +132,8 @@ function back() {
   audio.pause(false)
 }
 function home() {
+  if (loading) return
+  match = undefined
   close()
   audio.reset()
   setScreen('home')
@@ -129,7 +142,7 @@ function failure(e: unknown) {
   console.error(e)
   el('error').hidden = false
   el('error').textContent = 'Could not load the race. Enable WebGL 2 and reload this page to try again.'
-  btn('start').disabled = true
+  btn('start').disabled = btn('multiplayer').disabled = true
 }
 canvas.addEventListener('webglcontextlost', (e) => {
   e.preventDefault()
@@ -142,7 +155,7 @@ const boot = Promise.all([createView(canvas), Race.create(1)])
     view = v
     race = r
     configure()
-    view.frame(race, -4, 0.016, 'chase', true)
+    view.frame(race, -introSeconds, 0.016, 'chase', true)
     ready = true
     document.body.dataset.ready = 'yes'
   })
@@ -150,14 +163,19 @@ const boot = Promise.all([createView(canvas), Race.create(1)])
 async function start(replay = false) {
   if (loading || (!replay && screen === 'race' && !panel)) return
   loading = true
-  audio.unlock()
-  btn('start').disabled = true
+  const sound = replay ? undefined : audio.prepareStart()
+  btn('start').disabled = btn('multiplayer').disabled = true
   if (!ready) el('loading').textContent = 'Preparing the hill…'
-  await boot
-  if (!ready) return
+  await Promise.all([boot, sound])
+  if (!ready) {
+    loading = false
+    close()
+    return
+  }
   el('loading').textContent = ''
   if (!replay) {
-    seed = crypto.getRandomValues(new Uint32Array(1))[0]
+    seed = match?.seed ?? newSeed()
+    runner = turnInfo(match)
     peak = 0
     recording = []
     wasBest = false
@@ -170,37 +188,47 @@ async function start(replay = false) {
   setScreen(replay ? 'replay' : 'race')
   playback = 0
   accum = 0
-  t = replay ? -1 : -4
+  t = replay ? -1 : -introSeconds
   if (!replay) audio.start()
   render(0.01, true)
   stamp = performance.now()
   loading = false
-  btn('start').disabled = false
+  btn('start').disabled = btn('multiplayer').disabled = false
 }
 function results(fromReplay = false) {
   const p = race.runners[0],
     finish = p.finishTime!
-  if (!fromReplay && (!best || finish < best)) {
-    best = finish
-    wasBest = true
-    save('best', best)
+  if (!fromReplay) {
+    wasBest = saveTime(runner, finish)
+    match?.finish(finish)
   }
   setScreen('results')
   show('results')
-  el('heading').textContent = p.place === 1 ? 'You won!' : p.place + ordinal(p.place) + ' place'
-  el('outcome').textContent =
-    (p.place === 1
-      ? 'The Double Gloucester is yours!'
-      : 'You finished ' +
-        (finish - Math.min(...race.runners.map((r) => r.finishTime ?? Infinity))).toFixed(2) +
-        ' s behind the winner.') + (wasBest ? ' New personal best.' : '')
   el('raceTime').textContent = timeText(finish) + ' s'
   el('peak').textContent = String(Math.round(peak * 3.6))
   el('tumbles').textContent = String(p.falls)
   el('fallName').textContent = p.falls === 1 ? 'Fall' : 'Falls'
-  el('winner').textContent = race.cheese.finishTime
-    ? 'The cheese crossed the line in ' + (race.cheese.finishTime + 1).toFixed(2) + ' s.'
-    : 'The cheese went into the sidelines.'
+  el('round').hidden = !match
+  el('winner').hidden = !!match
+  el('results').classList.toggle('final', !!match?.complete)
+  if (match) {
+    el('outcome').textContent =
+      (match.complete ? 'Last run' : 'Runner') + '  /  ' + runner + (wasBest ? '  ·  New personal best!' : '')
+    matchResults(match, runner)
+  } else {
+    if (runner) el('label').textContent = 'Race results  /  ' + runner
+    el('heading').textContent = p.place === 1 ? 'You won!' : p.place + ordinal(p.place) + ' place'
+    el('outcome').textContent =
+      (p.place === 1
+        ? 'The Double Gloucester is yours!'
+        : 'You finished ' +
+          (finish - Math.min(...race.runners.map((r) => r.finishTime ?? Infinity))).toFixed(2) +
+          ' s behind the winner.') + (wasBest ? ' New personal best.' : '')
+    el('winner').textContent = race.cheese.finishTime
+      ? 'The cheese crossed the line in ' + (race.cheese.finishTime + 1).toFixed(2) + ' s.'
+      : 'The cheese went into the sidelines.'
+    el('again').querySelector('span')!.textContent = 'Race again'
+  }
   btn('watch').hidden = !replayable
 }
 function endReplay() {
@@ -210,6 +238,7 @@ function endReplay() {
   results(true)
 }
 function escape() {
+  if (loading) return
   if (panel) back()
   else if (screen === 'race') show('paused')
   else if (screen === 'replay') endReplay()
@@ -232,7 +261,23 @@ function full() {
 }
 btn('fullscreen').hidden = !document.fullscreenEnabled
 btn('fullscreen').onclick = full
-for (const id of ['start', 'again', 'retry']) btn(id).onclick = () => void start()
+btn('start').onclick = btn('retry').onclick = () => void start()
+btn('multiplayer').onclick = () => show('setup')
+btn('records').onclick = () => show('profiles')
+playerForms(
+  close,
+  () => gamepad,
+  (names) => {
+    if (loading) return
+    match = new Match(names, newSeed())
+    void start()
+  },
+)
+btn('again').onclick = () => {
+  if (loading) return
+  if (match?.complete) match = new Match(match.names, newSeed())
+  void start()
+}
 btn('watch').onclick = () => void start(true)
 btn('exitReplay').onclick = endReplay
 btn('controls').onclick = () => {
@@ -271,8 +316,9 @@ el('profile').innerHTML =
   points +
   '" fill="none" stroke="#ffc12f" stroke-width="3"/>'
 addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.altKey || e.metaKey) return
+  if (e.ctrlKey || e.altKey || e.metaKey || loading || e.isComposing) return
   gamepad = false
+  if (e.target instanceof HTMLInputElement && e.code !== 'Escape') return
   if (e.code === 'Escape' || (e.code === 'KeyP' && screen === 'race')) {
     e.preventDefault()
     if (!e.repeat) escape()
@@ -299,11 +345,13 @@ addEventListener('keyup', (e) => {
   keys.delete(e.code)
 })
 canvas.oncontextmenu = (e) => e.preventDefault()
+addEventListener('pointerdown', () => {
+  gamepad = false
+})
 canvas.onpointerdown = (e) => {
   if (screen !== 'race' || panel) return
   canvas.setPointerCapture(e.pointerId)
   e.preventDefault()
-  gamepad = false
   origin = e.clientX
   mouse = e.buttons
 }
@@ -341,6 +389,10 @@ function controls(): Input {
   const y = axis(1),
     x = axis(0)
   if (buttons.some(Boolean) || x || y) gamepad = true
+  if (loading) {
+    lastButtons = buttons
+    return { forward: 0, steer: 0, jump: false, sprint: false }
+  }
   if (pressed(1) || (pressed(9) && screen !== 'home')) escape()
   else if (panel || screen === 'home') {
     const dir =
@@ -351,7 +403,9 @@ function controls(): Input {
           : 0
     const list = Array.from(
       document.querySelectorAll<HTMLButtonElement>(
-        panel ? 'dialog section:not([hidden]) button' : '#start,#controls,#course,.tools button',
+        panel
+          ? 'dialog section:not([hidden]) button'
+          : '#start,#multiplayer,#records,#controls,#course,.tools button',
       ),
     ).filter((b) => b.offsetWidth && !b.disabled)
     let i = list.indexOf(document.activeElement as HTMLButtonElement)
@@ -359,7 +413,10 @@ function controls(): Input {
       i = i === -1 ? 0 : (i + list.length + dir) % list.length
       list[i].focus()
     }
-    if (pressed(0) || pressed(9)) list[Math.max(i, 0)]?.click()
+    if (pressed(0) || pressed(9)) {
+      if (panel === 'setup' && i < 0) btn('startMatch').click()
+      else list[Math.max(i, 0)]?.click()
+    }
   } else if (pressed(0) && screen === 'replay') endReplay()
   else if (pressed(3)) camera()
   lastButtons = buttons

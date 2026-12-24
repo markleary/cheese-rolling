@@ -8,7 +8,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test:physics": "node --import tsx tools/sim-test.ts",
-    "test": "npm run test:physics",
+    "test": "npm run test:match && npm run test:physics",
+    "test:match": "node --import tsx tools/match-test.ts",
+    "test:multiplayer": "node tools/multiplayer-check.mjs",
     "playtest": "node tools/playtest.mjs",
     "test:rig": "node tools/racers-check.mjs",
     "audio:generate": "node --env-file=.env tools/audio.mjs"

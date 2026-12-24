@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { introSeconds } from './audio'
 import { ground, FINISH, width, smooth } from './hill'
 import { loadRacers } from './racers'
 import { turf, blades, sequence } from './terrain'
@@ -254,7 +255,7 @@ export async function createView(canvas: HTMLCanvasElement) {
     }
     if (t < -1.21) {
       mode = 'intro'
-      const f = smooth(-4, -1.2, t)
+      const f = smooth(-introSeconds, -1.2, t)
       point.set(che.pos.x + 0.84 - 0.35 * f, che.pos.y + 0.35, che.pos.z - 1.18 + 0.31 * f)
       goal.set(che.pos.x - 0.045, che.pos.y + 0.255, che.pos.z + 0.16)
       fov = 61
