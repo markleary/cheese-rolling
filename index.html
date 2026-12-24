@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#121812">
+  <meta name="description" content="Chase a wheel of Double Gloucester down Cooper’s Hill. Race 15 rivals on the measured Gloucestershire slope with keyboard, mouse or gamepad.">
+  <meta property="og:image" content="https://markleary.github.io/cheese-rolling/cover.jpg">
+  <title>Cooper’s Hill • Cheese Rolling</title>
+  <link rel="icon" href="./wheel.svg">
+  <link rel="preload" as="image" href="./cover.jpg">
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body data-screen="home">
+  <svg height="0" width="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9z" fill="currentColor"/><path d="M16 8a6 6 0 0 1 0 8m3-11a10.5 10.5 0 0 1 0 14"/></symbol>
+      <symbol id="quiet" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9z" fill="currentColor"/><path d="m16 9 6 6m0-6-6 6"/></symbol>
+      <symbol id="gear" viewBox="0 0 24 24"><path d="m9 4 1-2h4l1 2 2 1 2.5-.1 2 3.6-1.5 2v3l1.5 2-2 3.6L17 19l-2 1-1 2h-4l-1-2-2-1-2.5.1-2-3.6 1.5-2v-3l-1.5-2 2-3.6L7 5z"/><circle cx="12" cy="12" r="3.3"/></symbol>
+      <symbol id="full" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
+      <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
+      <symbol id="gamepad" viewBox="0 0 24 24"><path d="M8 6h8q4-1 5 5l1 6q-.2 5-6-1H8q-6 6-6 1l1-6q1-6 5-5Z"/><path d="M6 11h4m-2-2v4m7-1h.1m2.8-2H18"/></symbol>
+      <symbol id="timer" viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M12 10v4l2 1m-4-13h4m-2 0v4m6 2 2-2"/></symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="m5 4 7 8-7 8m8-16 7 8-7 8" stroke-width="3.3"/></symbol>
+      <symbol id="cross" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+      <symbol id="hill" viewBox="0 0 24 24"><path d="M1 19 9 4l5 9 3-5 6 11zm5-9 3 1 2-2"/></symbol>
+    </defs>
+  </svg>
+  <canvas id="world" aria-label="Cooper’s Hill race"></canvas>
+  <main id="home">
+    <div class="poster">
+      <div class="location"><span class="flag"></span> Gloucestershire, England</div>
+      <h1>Cooper’s Hill<span>Cheese Rolling</span></h1>
+      <svg class="streak" viewBox="0 0 560 32" aria-hidden="true"><path d="M5 14 49 9 20 9Q127 0 419 6L380 8 544 13l-69 1 85 4-150-2 28 2q-206-7-381 4l-57 6 17-6-10-1 13-3-19-1Z"/><path d="m14 29 206-14-23 4-130 7 12-3zM423 12l111 9-78-3z"/></svg>
+      <div class="actions">
+        <button class="primary" id="start"><span>Start race</span><svg><use href="#arrow"/></svg></button>
+        <button id="controls" class="secondary"><svg><use href="#gamepad"/></svg>Controls</button>
+      </div>
+      <p id="loading" aria-live="polite"></p>
+    </div>
+    <div class="baseline">
+      <div class="best"><svg><use href="#timer"/></svg> Personal best <strong id="record">—</strong></div>
+      <button class="text" id="course"><svg><use href="#hill"/></svg>The course</button>
+    </div>
+  </main>
+  <section id="hud" hidden>
+    <div class="place"><span id="position">16</span><span id="ordinal">th</span><small id="field"> / 16</small></div>
+    <div class="track"><div id="progress"></div><div id="wheel-progress"></div><div class="checks"></div></div>
+    <div id="time">00.00</div>
+    <div class="gauges">
+      <div id="pace">0 <small>km/h</small></div>
+      <div class="gauge">Stamina <div><i id="stamina"></i></div></div>
+      <div class="gauge">Balance <div><i id="balance"></i></div></div>
+    </div>
+    <div id="cue"></div><div id="hint"></div>
+    <div id="locator" hidden><img alt="" src="./wheel.svg"></div>
+  </section>
+  <div id="cinema" hidden><strong>Replay</strong><button id="exitReplay">End replay <kbd>Esc</kbd></button></div>
+  <div class="tools">
+    <button id="mute" class="icon" aria-label="Mute sound" title="Mute sound (M)"><svg><use href="#sound"/></svg></button>
+    <button id="settings" class="icon" aria-label="Settings" title="Settings"><svg><use href="#gear"/></svg></button>
+    <button id="fullscreen" class="icon" aria-label="Fullscreen" title="Fullscreen (F)"><svg><use href="#full"/></svg></button>
+    <button id="pauseGame" class="icon" aria-label="Pause" title="Pause (Esc)" hidden><svg><use href="#pause"/></svg></button>
+  </div>
+  <dialog id="modal" aria-labelledby="heading">
+    <button class="icon" id="close" aria-label="Close"><svg><use href="#cross"/></svg></button>
+    <div class="eyebrow" id="label">Cooper’s Hill</div><h2 id="heading"></h2>
+    <section id="help" hidden>
+      <p>You're <b>27 in red</b>. Be first across the line to win the cheese. Ease off the sprint before you lose your balance.</p>
+      <table>
+        <thead><tr><th></th><th>Keyboard</th><th>Gamepad</th></tr></thead>
+        <tbody>
+          <tr><th>Run</th><td>W / ↑</td><td>Left stick ↑</td></tr>
+          <tr><th>Steer</th><td>A D / ← →</td><td>Left stick ← →</td></tr>
+          <tr><th>Sprint</th><td>Hold Shift</td><td>Hold RT / R2</td></tr>
+          <tr><th>Jump</th><td>Space</td><td>A / ✕</td></tr>
+          <tr><th>Brake / recover</th><td>S / ↓</td><td>LT / L2</td></tr>
+          <tr><th>Camera</th><td>C</td><td>Y / △</td></tr>
+          <tr><th>Pause</th><td>Esc</td><td>Menu</td></tr>
+        </tbody>
+      </table>
+      <p>With a mouse, hold left to run and drag sideways to steer. Hold right to sprint and click the wheel to jump.</p>
+      <button class="primary" data-back>Got it</button>
+    </section>
+    <section id="guide" hidden>
+      <div class="stats"><span><b>90 m</b>Map distance</span><span><b>54.5 m</b>Drop</span><span><b>31.2°</b>Mean slope</span></div>
+      <svg id="profile" viewBox="0 0 440 116" aria-label="Elevation falls from 249.5 to 195 metres"></svg>
+      <p>On the spring bank holiday each May, runners gather above Brockworth to chase a wheel of Double Gloucester. The cheese gets a one-second head start. Whoever crosses the finish first wins it.</p>
+      <p>Our route follows the clearing through the beech woods. The ground covers about 106 metres, with the steepest five-metre stretch close to 40°.</p>
+      <p class="credit">Based on Environment Agency 1 m LiDAR under the Open Government Licence v3.0. Race boundaries are estimated.</p>
+      <button class="primary" data-back>Back</button>
+    </section>
+    <section id="options" hidden>
+      <button class="option" id="quality">Graphics <strong></strong></button>
+      <button class="option" id="motion">Camera shake <strong></strong></button>
+      <button class="option" id="angle">Camera <strong></strong></button>
+      <button class="option" id="toggleAudio">Sound <strong></strong></button>
+      <button class="primary" data-back>Done</button>
+    </section>
+    <section id="paused" hidden>
+      <button class="primary" id="resume">Resume</button>
+      <button class="secondary" id="retry">Restart race</button>
+      <button class="secondary" id="pauseHelp">Controls</button>
+      <button class="secondary" id="pauseSettings">Settings</button>
+      <button class="text" data-home>Main menu</button>
+    </section>
+    <section id="results" hidden>
+      <p id="outcome"></p>
+      <div class="stats"><span><b id="raceTime"></b>Time</span><span><b id="peak"></b>Top km/h</span><span><b id="tumbles"></b><span id="fallName">Falls</span></span></div>
+      <p id="winner"></p>
+      <button class="primary" id="again">Race again<svg><use href="#arrow"/></svg></button>
+      <button class="secondary" id="watch">Watch replay</button>
+      <button class="text" data-home>Main menu</button>
+    </section>
+  </dialog>
+  <div id="error" role="alert" hidden></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

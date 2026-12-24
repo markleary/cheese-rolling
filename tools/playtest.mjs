@@ -1,0 +1,163 @@
+import { chromium } from 'playwright'
+import { mkdir } from 'node:fs/promises'
+import assert from 'node:assert/strict'
+const folder = process.argv[3] || '.artifacts/playtest'
+const address = process.argv[2] || 'http://127.0.0.1:5197/'
+await mkdir(folder, { recursive: true })
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_PATH || undefined,
+  args: process.env.METAL
+    ? ['--use-angle=metal', '--ignore-gpu-blocklist']
+    : ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+})
+try {
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } })
+  const errors = []
+  page.on('pageerror', (e) => {
+    errors.push(e.message)
+    console.log(e)
+  })
+  page.on('console', (m) => {
+    if (m.type() === 'error' || m.type() === 'warning') console.log(m.text().slice(0, 500))
+  })
+  page.on('response', (r) => {
+    if (r.status() >= 400) errors.push(r.url())
+  })
+  // Virtual frame clock permits consistent screenshots on both hardware and
+  // software WebGL, with the real input events, renderer and simulation.
+  await page.addInitScript(() => {
+    const pad = {
+      connected: true,
+      mapping: 'standard',
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false })),
+    }
+    Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] })
+    window.pad = pad
+    let id = 0,
+      now = 0
+    const callbacks = new Map()
+    window.requestAnimationFrame = (cb) => {
+      callbacks.set(++id, cb)
+      return id
+    }
+    window.cancelAnimationFrame = (id) => callbacks.delete(id)
+    window.advance = (dt) => {
+      const cbs = Array.from(callbacks.values())
+      callbacks.clear()
+      if (!dt) now = performance.now()
+      now += dt
+      for (const cb of cbs) cb(now)
+    }
+  })
+  const shot = async (name) => {
+    console.log(
+      name,
+      await page.evaluate(() => [
+        document.body.dataset.screen,
+        document.querySelector('#time').textContent,
+        document.querySelector('#pace').textContent,
+      ]),
+    )
+    await page.screenshot({ path: folder + '/' + name + '.jpg', quality: 94, timeout: 15000 })
+  }
+  const tick = (ms) => page.evaluate((ms) => window.advance(ms), ms)
+  const wait = async (seconds) => {
+    for (let i = 0; i < Math.round(seconds * 8); i++) await tick(125)
+  }
+  const click = (id) => page.evaluate((id) => document.getElementById(id).click(), id)
+  await page.goto(address, { waitUntil: 'domcontentloaded', timeout: 40000 })
+  await page.waitForSelector('[data-ready=yes]', { state: 'attached', timeout: 45000 })
+  await page.evaluate(() => document.fonts.ready)
+  console.log(
+    await page.evaluate(() => {
+      const gl = document.querySelector('canvas').getContext('webgl2')
+      const info = gl.getExtension('WEBGL_debug_renderer_info')
+      return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
+    }),
+  )
+  await shot('home')
+  await click('controls')
+  await shot('controls')
+  await page.keyboard.press('Escape')
+  await click('start')
+  await page.waitForSelector('[data-screen=race]', { state: 'attached' })
+  await tick(0)
+  await shot('release')
+  await page.keyboard.down('w')
+  await page.keyboard.down('Shift')
+  await wait(2)
+  await shot('steady')
+  await wait(2)
+  await shot('start')
+  await wait(1.75)
+  await shot('running')
+  await page.keyboard.press('Escape')
+  await shot('pause')
+  const frozen = await page.locator('#time').textContent()
+  await tick(125)
+  assert.equal(frozen, await page.locator('#time').textContent())
+  await click('resume')
+  await tick(0)
+  await page.keyboard.down('w')
+  await page.keyboard.down('Shift')
+  await wait(2.75)
+  await shot('slope')
+  await page.keyboard.up('Shift')
+  await page.keyboard.down('Space')
+  await wait(0.5)
+  await shot('jump')
+  await page.keyboard.up('Space')
+  await page.keyboard.press('c')
+  await wait(2.5)
+  await shot('wide')
+  await page.keyboard.down('Shift')
+  await wait(2.5)
+  await shot('bottom')
+  await wait(12)
+  await shot('finish')
+  assert.equal(await page.getAttribute('body', 'data-screen'), 'results')
+  await click('watch')
+  await page.waitForSelector('[data-screen=replay]', { state: 'attached' })
+  await tick(0)
+  await wait(2.5)
+  await shot('wheel')
+  await wait(5)
+  await shot('replay')
+  await page.keyboard.press('Escape')
+  assert.equal(await page.getAttribute('body', 'data-screen'), 'results')
+  await click('again')
+  await page.waitForSelector('[data-screen=race]', { state: 'attached' })
+  const pad = async (n, value) =>
+    page.evaluate(
+      ([n, value]) => {
+        window.pad.buttons[n].pressed = value
+      },
+      [n, value],
+    )
+  await tick(0)
+  await page.evaluate(() => {
+    window.pad.axes[1] = -1
+  })
+  await wait(5)
+  await pad(9, true)
+  await tick(40)
+  assert.equal(await page.locator('#heading').innerText(), 'PAUSED')
+  await pad(9, false)
+  await tick(40)
+  await pad(0, true)
+  await tick(40)
+  await tick(0)
+  await wait(0.25)
+  const stamina = () => page.locator('#stamina').evaluate((el) => el.style.transform)
+  assert.equal(await stamina(), 'scaleX(1)', 'accepting Resume should not consume a jump')
+  await pad(0, false)
+  await tick(40)
+  await pad(0, true)
+  await wait(0.25)
+  assert.notEqual(await stamina(), 'scaleX(1)', 'new A press should jump')
+  assert.deepEqual(errors, [])
+  console.log('PASS', address)
+} finally {
+  await browser.close()
+}

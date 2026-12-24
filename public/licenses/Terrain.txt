@@ -1,0 +1,6 @@
+Environment Agency copyright and/or database right 2022. All rights reserved.
+Contains public sector information licensed under the Open Government Licence v3.0.
+https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+Source: Environment Agency 1m DTM and first-return DSM, SO81se.
+Cloud-optimised by Robin Wilson, Rebalance Earth.
+https://source.coop/rebalance-earth/ea-dem
