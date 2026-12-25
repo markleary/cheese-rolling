@@ -97,7 +97,7 @@ try {
     for (const racer of racers) {
       const bones = racer.root.getObjectByName('Athlete').skeleton.bones
       const grip = []
-      for (let frame = 0; frame <= 90; frame++) {
+      for (let frame = 0; frame <= 5 * 30; frame++) {
         racer.celebrate(wheel, frame / 30)
         for (const i of [10, 16]) {
           const point = wheel.worldToLocal(bones[i].getWorldPosition(v))

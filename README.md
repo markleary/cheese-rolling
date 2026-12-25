@@ -4,7 +4,7 @@
 
 Race 15 computer-controlled runners down Cooper’s Hill in Gloucestershire. You wear the red shirt with bib **27**. The Double Gloucester gets a one-second head start. Cross the finish line first to win the cheese, even if you tumble over the line.
 
-When you cross the line, the winner of that heat raises the cheese to the cheering crowd. The three-second shot shows the winning bib and time. Select **Results**, press Esc, or tap A on a controller to skip ahead. Your time is recorded at the line.
+When you cross the line, the winner of that heat raises the cheese to the cheering crowd. You’ll see the winning bib and time for five seconds if you win or three seconds if a computer runner wins. Select **Results**, press Esc, or tap A on a controller to skip ahead. Your time is recorded at the line.
 
 ![The chase camera above Cooper’s Hill](docs/race.jpg)
 
