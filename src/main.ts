@@ -573,7 +573,8 @@ function loop(now: number) {
   } else if (screen === 'celebration') {
     celebrationTime += dt
     view.celebrate(champion, celebrationTime, t)
-    if (celebrationTime >= 3) results()
+    const duration = champion === 0 ? 5 : 3
+    if (celebrationTime >= duration) results()
   }
   requestAnimationFrame(loop)
 }

@@ -73,7 +73,6 @@ try {
     assert.equal(await page.getAttribute('body', 'data-screen'), 'celebration')
     assert.equal(await page.locator('#hud').isVisible(), false)
     assert.match(await page.locator('#champion').textContent(), /^#\d+/)
-    await wait(1.5)
     assert.ok(await page.locator('#skipCelebration').isVisible())
   }
   const click = (id) => page.evaluate((id) => document.getElementById(id).click(), id)
@@ -128,6 +127,7 @@ try {
   await wait(2.5)
   await shot('bottom')
   await crossLine()
+  await wait(1.5)
   await shot('winner')
   await page.keyboard.press('Escape')
   await shot('finish')
@@ -142,27 +142,34 @@ try {
   await page.keyboard.press('Escape')
   assert.equal(await page.getAttribute('body', 'data-screen'), 'results')
 
-  // Reproduce a sprint where the old tumble camera passed through a runner.
-  // Pin just this heat's seed and use the real Watch replay flow.
-  await page.evaluate(() => {
-    const random = crypto.getRandomValues
-    crypto.getRandomValues = function (values) {
-      if (!(values instanceof Uint32Array && values.length === 1)) return random.call(this, values)
-      crypto.getRandomValues = random
-      values[0] = 19
-      return values
-    }
-  })
-  await click('again')
-  await page.waitForSelector('[data-screen=race]', { state: 'attached' })
-  await tick(0)
-  await page.keyboard.down('w')
-  await page.keyboard.down('Shift')
-  await crossLine()
-  await wait(1.625)
-  await page.keyboard.up('Shift')
-  await page.keyboard.up('w')
-  assert.equal(await page.getAttribute('body', 'data-screen'), 'results')
+  const checkCelebration = async (seed, champion, seconds) => {
+    await page.evaluate((seed) => {
+      const random = crypto.getRandomValues
+      crypto.getRandomValues = function (values) {
+        if (!(values instanceof Uint32Array && values.length === 1)) return random.call(this, values)
+        crypto.getRandomValues = random
+        values[0] = seed
+        return values
+      }
+    }, seed)
+    await click('again')
+    await page.waitForSelector('[data-screen=race]', { state: 'attached' })
+    await tick(0)
+    await page.keyboard.down('w')
+    await page.keyboard.down('Shift')
+    await crossLine()
+    await page.keyboard.up('Shift')
+    await page.keyboard.up('w')
+    assert.equal(await page.locator('#champion').textContent(), champion)
+    await wait(seconds - 0.125)
+    assert.equal(await page.getAttribute('body', 'data-screen'), 'celebration')
+    await shot('winner-' + seed)
+    await tick(125)
+    assert.equal(await page.getAttribute('body', 'data-screen'), 'results')
+  }
+  await checkCelebration(13, '#27 · You', 5)
+  // Replay the AI win where the old tumble camera passed through a runner.
+  await checkCelebration(19, '#38', 3)
   const finish = await page.locator('#raceTime').textContent()
   await click('watch')
   await page.waitForSelector('[data-screen=replay]', { state: 'attached' })
